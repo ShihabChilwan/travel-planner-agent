@@ -8,13 +8,49 @@ itinerary within budget, with flight and hotel suggestions and practical informa
 Built with a LangGraph supervisor and workers, MCP tools, RAG, memory, guardrails,
 and LangSmith tracing and evaluation.
 
-> **Status:** project setup in progress. Installation instructions will follow.
+> **Status:** project foundation in place (tooling, configuration, local database, CI).
+> Agent features are under development.
+
+## Getting started
+
+### Prerequisites
+
+- [Git](https://git-scm.com/downloads)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which also installs Python 3.12
+- [Docker Desktop](https://docs.docker.com/get-started/get-docker/) (Windows, macOS) or Docker Engine (Linux)
+
+### Setup
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/ShihabChilwan/travel-planner-agent.git
+cd travel-planner-agent
+
+# 2. Install Python and all dependencies
+uv sync
+
+# 3. Install the Git hooks
+uv run pre-commit install
+
+# 4. Create the configuration file, then fill in the API keys (see Configuration)
+cp .env.example .env              # Windows (PowerShell): Copy-Item .env.example .env
+
+# 5. Start the local database
+docker compose up -d
+
+# 6. Verify the installation
+uv run pytest
+uv run travel-planner
+```
+
+`uv run pytest` reports all tests passing and `uv run travel-planner` prints the installed
+version.
 
 ## Project structure
 
 ```text
 travel-planner-agent/
-├── .github/workflows/       # Continuous integration (GitHub Actions)
+├── .github/                 # CI workflow (GitHub Actions) and Dependabot configuration
 ├── src/travel_planner/      # Application source package
 ├── tests/                   # Unit and integration tests (pytest)
 ├── evals/                   # Evaluation datasets and evaluators (LangSmith)
@@ -94,3 +130,14 @@ port `5432`, database `travel_planner`, user `travel` and password `travel`.
 | Format | `uv run ruff format .` |
 | Run tests | `uv run pytest` |
 | Run all hooks on all files | `uv run pre-commit run --all-files` |
+
+Every push and pull request runs the same lint and test checks in GitHub Actions.
+
+## Architecture decisions
+
+Key technical decisions and their reasoning are recorded in
+[`docs/decisions/`](docs/decisions/README.md).
+
+## License
+
+Released under the [MIT License](LICENSE).
