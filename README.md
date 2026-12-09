@@ -1,5 +1,7 @@
 # Travel Planner Agent
 
+[![CI](https://github.com/ShihabChilwan/travel-planner-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/ShihabChilwan/travel-planner-agent/actions/workflows/ci.yml)
+
 Multi-agent AI travel planner: describe a trip in one message and get a day-by-day
 itinerary within budget, with flight and hotel suggestions and practical information.
 
@@ -12,6 +14,7 @@ and LangSmith tracing and evaluation.
 
 ```text
 travel-planner-agent/
+├── .github/workflows/       # Continuous integration (GitHub Actions)
 ├── src/travel_planner/      # Application source package
 ├── tests/                   # Unit and integration tests (pytest)
 ├── evals/                   # Evaluation datasets and evaluators (LangSmith)
@@ -72,8 +75,14 @@ Docker Engine (Linux).
 | Stop and delete all data | `docker compose down -v` |
 
 The default credentials match the default `DATABASE_URL` and are for local development
-only. If port 5432 is already in use, set `POSTGRES_PORT` in `.env` and update
-`DATABASE_URL` to match.
+only. `POSTGRES_*` values apply only when the database volume is first created; to change
+them later, run `docker compose down -v` (deletes all data) and start again.
+
+**Port conflict:** if a local PostgreSQL service already uses port 5432, stop that service
+or set `POSTGRES_PORT=5433` in `.env` and update `DATABASE_URL` to match.
+
+**Database GUI:** any PostgreSQL client, such as pgAdmin, can connect with host `localhost`,
+port `5432`, database `travel_planner`, user `travel` and password `travel`.
 
 ## Development
 
