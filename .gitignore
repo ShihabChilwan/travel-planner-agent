@@ -1,0 +1,31 @@
+# Secrets: never commit real keys (copy .env.example to .env instead)
+.env
+.env.*
+!.env.example
+
+# Python virtual environment and build output (rebuilt by `uv sync`)
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local data: cached search results, local databases, logs
+data/cache/
+*.db
+*.sqlite
+logs/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
