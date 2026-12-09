@@ -3,8 +3,8 @@
 Multi-agent AI travel planner: describe a trip in one message and get a day-by-day
 itinerary within budget, with flight and hotel suggestions and practical info.
 
-Built as a production-style portfolio project: LangGraph supervisor and workers,
-MCP tools, RAG, memory, guardrails, and LangSmith tracing and evals.
+Built with a LangGraph supervisor and workers, MCP tools, RAG, memory, guardrails,
+and LangSmith tracing and evals.
 
 > **Status:** milestone 0 (project setup) in progress. Setup instructions arrive with it.
 
@@ -25,10 +25,10 @@ travel-planner-agent/
 └── LICENSE               # MIT license
 ```
 
-Not in the repo, created on your machine:
+Created locally, never committed:
 
-- `.venv/`: the installed packages, built by `uv sync` from `uv.lock`; machine-specific, so never committed.
-- `.env`: your API keys, copied from `.env.example`; secret, so never committed.
+- `.venv/`: installed packages, built by `uv sync` from `uv.lock`; machine-specific.
+- `.env`: API keys, copied from `.env.example`; secret.
 
 **Why `src/`?** Tests import the installed package rather than loose files in the folder,
 so a packaging mistake fails in tests instead of in production.
