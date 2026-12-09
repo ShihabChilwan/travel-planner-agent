@@ -1,6 +1,6 @@
 # tests
 
-Automated tests, run with `pytest`. They check the code works: functions, tools,
-API endpoints. They are fast, free (no real LLM or API calls) and run on every push in CI.
+Unit and integration tests, run with `uv run pytest`. Tests are deterministic and make no
+calls to external models or APIs; external services are replaced with fakes.
 
-Checking how *good* the agent's answers are is evaluation, not testing: see `evals/`.
+Answer quality is measured separately by the evaluation suite in `evals/`.

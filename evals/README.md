@@ -1,8 +1,8 @@
 # evals
 
-The evaluation dataset and evaluators, run in LangSmith. They measure how good the
-agent's answers are: itinerary coverage, budget, preferences, tool choice, grounding,
+Evaluation datasets and evaluators, run in LangSmith. The suite scores the agent on
+itinerary coverage, budget adherence, preference handling, tool selection, grounding,
 safety, latency and cost.
 
-Unlike tests, evals call real models, cost money and give scores rather than pass/fail.
-The dataset is written before the agent, so every milestone is measured against the same requests.
+Evaluations call live models and services, so they are run on pull requests rather than
+on every commit.
