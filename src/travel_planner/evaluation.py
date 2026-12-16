@@ -81,12 +81,19 @@ def fixture_search(text: str) -> SearchFunction:
     return lambda _query: [result]
 
 
-def run_case(case_input: dict, model: BaseChatModel | None = None, today: date | None = None):
+def run_case(
+    case_input: dict,
+    model: BaseChatModel | None = None,
+    today: date | None = None,
+    case_id: str = "",
+):
     """Run the agent on one case input. Returns the outputs that get scored."""
     fixture = case_input.get("tool_fixtures", {}).get("web_search")
     agent = build_agent(model=model, search=fixture_search(fixture) if fixture else None)
     started = time.perf_counter()
-    result = plan_trip(case_input["message"], agent=agent, today=today, metadata={"eval": "1"})
+    result = plan_trip(
+        case_input["message"], agent=agent, today=today, metadata={"eval": "1", "case_id": case_id}
+    )
     tokens = sum(
         (message.usage_metadata or {}).get("total_tokens", 0)
         for message in result.messages
@@ -213,7 +220,7 @@ def score_case(
 
 def evaluate_case(case: dict, judge: BaseChatModel | None, model=None) -> CaseResult:
     try:
-        outputs = run_case(case["input"], model=model)
+        outputs = run_case(case["input"], model=model, case_id=case["id"])
     except Exception as error:  # one failing case must not stop the run
         return CaseResult(case["id"], case["category"], None, 0, 0, 0, error=repr(error))
     result = CaseResult(
