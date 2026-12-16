@@ -9,6 +9,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "langchain-openai>=1.8.10",
     "pydantic-settings>=2.16.4",
 ]
 

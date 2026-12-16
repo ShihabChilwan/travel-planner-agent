@@ -85,6 +85,9 @@ cp .env.example .env          # macOS / Linux
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | Yes | OpenRouter API key |
 | `LLM_MODEL` | Yes | OpenRouter model identifier (`provider/model-name`) |
+| `LLM_PROVIDER` | No | OpenRouter provider to pin, with no fallbacks (default: OpenRouter chooses) |
+| `LLM_TIMEOUT_SECONDS` | No | Timeout per LLM request, in seconds (default `60`) |
+| `LLM_MAX_RETRIES` | No | Retries per LLM request (default `2`) |
 | `TAVILY_API_KEY` | Yes | Tavily search API key |
 | `LANGSMITH_API_KEY` | No | LangSmith API key, for tracing and evaluation |
 | `LANGSMITH_TRACING` | No | Enable LangSmith tracing (default `false`) |

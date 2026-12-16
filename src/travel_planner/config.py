@@ -7,7 +7,7 @@ any are missing, rather than failing later in the middle of a request.
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     llm_model: str
+    # Pin one OpenRouter provider (its slug, e.g. the model maker's); empty = OpenRouter routes
+    llm_provider: str | None = None
+    llm_timeout_seconds: float = Field(default=60, gt=0)
+    llm_max_retries: int = Field(default=2, ge=0)
 
     # Web search
     tavily_api_key: SecretStr
