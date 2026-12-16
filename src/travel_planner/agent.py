@@ -127,8 +127,16 @@ def build_agent(
     return graph.compile()
 
 
-def plan_trip(message: str, agent=None, today: date | None = None) -> AgentResult:
-    """Run the agent on one traveller message and return its plan and transcript."""
+def plan_trip(
+    message: str,
+    agent=None,
+    today: date | None = None,
+    metadata: dict[str, str] | None = None,
+) -> AgentResult:
+    """Run the agent on one traveller message and return its plan and transcript.
+
+    `metadata` is attached to the LangSmith trace, so runs can be filtered by it.
+    """
     agent = agent or build_agent()
     state = agent.invoke(
         {
@@ -140,6 +148,10 @@ def plan_trip(message: str, agent=None, today: date | None = None) -> AgentResul
             "searches": 0,
             "corrections": 0,
         },
-        config={"recursion_limit": 2 * (MAX_SEARCHES + MAX_CORRECTIONS) + 10},
+        config={
+            "recursion_limit": 2 * (MAX_SEARCHES + MAX_CORRECTIONS) + 10,
+            "run_name": "plan_trip",
+            "metadata": metadata or {},
+        },
     )
     return AgentResult(state.get("plan"), state["messages"], state["searches"])
