@@ -104,6 +104,7 @@ cp .env.example .env          # macOS / Linux
 | `LLM_PROVIDER` | No | OpenRouter provider to pin, with no fallbacks (default: OpenRouter chooses) |
 | `LLM_TIMEOUT_SECONDS` | No | Timeout per LLM request, in seconds (default `60`) |
 | `LLM_MAX_RETRIES` | No | Retries per LLM request (default `2`) |
+| `LLM_MAX_TOKENS` | No | Most tokens in one model reply (default `16000`) |
 | `JUDGE_MODEL` | No | OpenRouter model that grades answers in evaluations (default: `LLM_MODEL`) |
 | `TAVILY_API_KEY` | Yes | Tavily search API key |
 | `TAVILY_MAX_RESULTS` | No | Results returned per search, 1 to 20 (default `5`) |

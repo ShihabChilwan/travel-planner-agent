@@ -36,5 +36,8 @@ def get_chat_model(settings: Settings | None = None, model: str | None = None) -
         api_key=settings.openrouter_api_key,
         timeout=settings.llm_timeout_seconds,
         max_retries=settings.llm_max_retries,
-        extra_body={"provider": provider_preferences(settings)},
+        extra_body={
+            "provider": provider_preferences(settings),
+            "max_tokens": settings.llm_max_tokens,
+        },
     )

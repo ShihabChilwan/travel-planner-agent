@@ -73,3 +73,23 @@ def test_gives_up_without_a_plan_after_repeated_failures() -> None:
 
 def test_system_prompt_contains_today() -> None:
     assert "Today's date is 2026-12-16." in system_prompt(date(2026, 12, 16))
+
+
+def test_unreadable_tool_call_gets_a_precise_correction() -> None:
+    broken = AIMessage(
+        "",
+        invalid_tool_calls=[
+            {
+                "name": "TripPlan",
+                "args": '{"status": "needs_clar',
+                "id": "call-broken",
+                "error": "invalid JSON",
+                "type": "invalid_tool_call",
+            }
+        ],
+    )
+    result, _ = run([broken, call("TripPlan", CLARIFY)])
+    assert result.plan is not None
+    reply = next(m for m in result.messages if isinstance(m, ToolMessage))
+    assert reply.tool_call_id == "call-broken"
+    assert "could not be read (invalid JSON)" in reply.content

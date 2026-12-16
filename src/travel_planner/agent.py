@@ -2,6 +2,7 @@
 
     START -> model --web_search--> search -> model   (repeat while it needs information)
                    --TripPlan----> finish -> END     (the answer; invalid -> back to model)
+                   --broken call-> repair -> model   (told why the call could not be read)
                    --plain text--> nudge  -> model   (reminded to answer with TripPlan)
 
 The model sees two tools: `web_search`, which our code runs, and `TripPlan`, the
@@ -73,9 +74,12 @@ def build_agent(
             return {"messages": [answer_only.invoke([*state["messages"], note])]}
         return {"messages": [with_search.invoke(state["messages"])]}
 
-    def route(state: AgentState) -> Literal["search", "finish", "nudge", "__end__"]:
+    def route(state: AgentState) -> Literal["search", "finish", "repair", "nudge", "__end__"]:
         last = state["messages"][-1]
         calls = last.tool_calls if isinstance(last, AIMessage) else []
+        broken = last.invalid_tool_calls if isinstance(last, AIMessage) else []
+        if broken:
+            return "repair" if state["corrections"] < MAX_CORRECTIONS else END
         if any(call["name"] == web_search.name for call in calls):
             return "search"
         if calls:
@@ -110,6 +114,23 @@ def build_agent(
             return "model"
         return END
 
+    def repair(state: AgentState) -> dict:
+        """Answer every call in a reply that contained a tool call we could not read."""
+        last = state["messages"][-1]
+        replies = [
+            ToolMessage(
+                f"This {call['name']} call could not be read ({call.get('error') or 'invalid'})."
+                " The arguments must be valid JSON. Keep the answer concise and call it again.",
+                tool_call_id=call["id"],
+            )
+            for call in last.invalid_tool_calls
+        ]
+        replies += [
+            ToolMessage("Not run: fix the invalid call first.", tool_call_id=call["id"])
+            for call in last.tool_calls
+        ]
+        return {"messages": replies, "corrections": state["corrections"] + 1}
+
     def nudge(state: AgentState) -> dict:
         reminder = HumanMessage("Answer by calling the TripPlan tool, not with plain text.")
         return {"messages": [reminder], "corrections": state["corrections"] + 1}
@@ -118,11 +139,13 @@ def build_agent(
     graph.add_node("model", call_model)
     graph.add_node("search", run_searches)
     graph.add_node("finish", finish)
+    graph.add_node("repair", repair)
     graph.add_node("nudge", nudge)
     graph.add_edge(START, "model")
     graph.add_conditional_edges("model", route)
     graph.add_edge("search", "model")
     graph.add_conditional_edges("finish", after_finish)
+    graph.add_edge("repair", "model")
     graph.add_edge("nudge", "model")
     return graph.compile()
 

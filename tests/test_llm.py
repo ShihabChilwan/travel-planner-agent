@@ -8,7 +8,13 @@ from travel_planner.llm import get_chat_model, provider_preferences
 
 @pytest.fixture
 def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
-    for name in ("LLM_PROVIDER", "LLM_TIMEOUT_SECONDS", "LLM_MAX_RETRIES", "OPENROUTER_BASE_URL"):
+    for name in (
+        "LLM_PROVIDER",
+        "LLM_TIMEOUT_SECONDS",
+        "LLM_MAX_RETRIES",
+        "LLM_MAX_TOKENS",
+        "OPENROUTER_BASE_URL",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-openrouter-key")
     monkeypatch.setenv("LLM_MODEL", "provider/model-name")
@@ -36,4 +42,8 @@ def test_provider_is_pinned_without_fallbacks(settings: Settings) -> None:
         "order": ["example-provider"],
         "allow_fallbacks": False,
     }
-    assert get_chat_model(pinned).extra_body == {"provider": provider_preferences(pinned)}
+    assert get_chat_model(pinned).extra_body["provider"] == provider_preferences(pinned)
+
+
+def test_reply_length_is_capped(settings: Settings) -> None:
+    assert get_chat_model(settings).extra_body["max_tokens"] == 16000

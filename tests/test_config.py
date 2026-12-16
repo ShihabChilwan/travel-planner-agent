@@ -19,6 +19,7 @@ OPTIONAL = (
     "LLM_MAX_RETRIES",
     "TAVILY_MAX_RESULTS",
     "JUDGE_MODEL",
+    "LLM_MAX_TOKENS",
 )
 
 

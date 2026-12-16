@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     llm_provider: str | None = None
     llm_timeout_seconds: float = Field(default=60, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
+    # Most tokens one model reply may contain, so a runaway reply is cut off
+    llm_max_tokens: int = Field(default=16000, ge=256)
     # Model that grades answers in evaluations; empty = the same model as LLM_MODEL
     judge_model: str | None = None
 
