@@ -8,8 +8,10 @@ itinerary within budget, with flight and hotel suggestions and practical informa
 Built with a LangGraph supervisor and workers, MCP tools, RAG, memory, guardrails,
 and LangSmith tracing and evaluation.
 
-> **Status:** project foundation in place (tooling, configuration, local database, CI).
-> Agent features are under development.
+> **Status:** a single LangGraph agent plans trips end to end: web search through Tavily,
+> structured trip plans, LangSmith tracing and an evaluation suite with a recorded
+> baseline. MCP tools, retrieval, memory, the multi-agent supervisor, guardrails and the
+> API and UI are under development.
 
 ## Getting started
 
