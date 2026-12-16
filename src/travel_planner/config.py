@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     llm_provider: str | None = None
     llm_timeout_seconds: float = Field(default=60, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
+    # Model that grades answers in evaluations; empty = the same model as LLM_MODEL
+    judge_model: str | None = None
 
     # Web search
     tavily_api_key: SecretStr

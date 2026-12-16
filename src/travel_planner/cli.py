@@ -1,4 +1,4 @@
-"""Command-line interface: `travel-planner [--version | check | plan MESSAGE]`."""
+"""Command-line interface: `travel-planner [--version | check | plan MESSAGE | eval]`."""
 
 import argparse
 import sys
@@ -65,6 +65,45 @@ def plan(message: str, as_json: bool) -> int:
     return 0
 
 
+def evaluate(case_ids: list[str], use_judge: bool, langsmith: bool, concurrency: int) -> int:
+    """Run the evaluation dataset through the agent and print the scores."""
+    from travel_planner import evaluation
+    from travel_planner.llm import get_chat_model
+
+    settings = load_settings()
+    if settings is None:
+        return 2
+    warning = configure_tracing(settings)
+    if warning:
+        print(warning, file=sys.stderr)
+    cases = evaluation.load_cases()
+    if case_ids:
+        cases = [case for case in cases if case["id"] in case_ids]
+        if not cases:
+            print(f"No cases match {case_ids}.", file=sys.stderr)
+            return 2
+    judge = get_chat_model(settings, model=settings.judge_model) if use_judge else None
+
+    if langsmith:
+        if settings.langsmith_api_key is None:
+            print("--langsmith needs LANGSMITH_API_KEY.", file=sys.stderr)
+            return 2
+        from langsmith import Client
+
+        client = Client(api_key=settings.langsmith_api_key.get_secret_value())
+        print(f"Running {len(cases)} cases as a LangSmith experiment...", file=sys.stderr)
+        evaluation.run_langsmith_experiment(client, cases, judge, settings.llm_model, concurrency)
+        print("Done: open the dataset's Experiments tab in LangSmith.", file=sys.stderr)
+        return 0
+
+    print(f"Running {len(cases)} cases (live requests)...", file=sys.stderr)
+    results, summary = evaluation.run_evaluation(cases, judge, concurrency)
+    print(evaluation.format_table(results, summary))
+    path = evaluation.save_report(results, summary, settings.llm_model)
+    print(f"\nFull report: {path}", file=sys.stderr)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="travel-planner", description="Travel Planner Agent")
     parser.add_argument("--version", action="version", version=f"travel-planner {__version__}")
@@ -73,10 +112,20 @@ def main(argv: list[str] | None = None) -> int:
     plan_parser = commands.add_parser("plan", help="plan a trip from a message (live requests)")
     plan_parser.add_argument("message", help='the trip request, in quotes: "4 days in Lisbon..."')
     plan_parser.add_argument("--json", action="store_true", help="print the plan as JSON")
+    eval_parser = commands.add_parser("eval", help="run the evaluation dataset (live requests)")
+    eval_parser.add_argument("--case", action="append", default=[], help="run only this case id")
+    eval_parser.add_argument("--no-judge", action="store_true", help="code checks only")
+    eval_parser.add_argument("--langsmith", action="store_true", help="run as an experiment")
+    eval_parser.add_argument("--concurrency", type=int, default=4, help="cases run at once")
     args = parser.parse_args(argv)
 
     if args.command == "check":
         return check()
+    if args.command == "eval":
+        try:
+            return evaluate(args.case, not args.no_judge, args.langsmith, args.concurrency)
+        finally:
+            flush_traces()
     if args.command == "plan":
         try:
             return plan(args.message, args.json)

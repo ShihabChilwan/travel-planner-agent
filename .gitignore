@@ -18,7 +18,8 @@ dist/
 .coverage
 htmlcov/
 
-# Local data: cached search results, local databases, logs
+# Local data: evaluation results, cached search results, local databases, logs
+evals/results/
 data/cache/
 *.db
 *.sqlite

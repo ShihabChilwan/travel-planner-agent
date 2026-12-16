@@ -27,11 +27,11 @@ def provider_preferences(settings: Settings) -> dict[str, Any]:
     return preferences
 
 
-def get_chat_model(settings: Settings | None = None) -> ChatOpenAI:
-    """Return the configured chat model."""
+def get_chat_model(settings: Settings | None = None, model: str | None = None) -> ChatOpenAI:
+    """Return the configured chat model, or another OpenRouter model with the same settings."""
     settings = settings or get_settings()
     return ChatOpenAI(
-        model=settings.llm_model,
+        model=model or settings.llm_model,
         base_url=settings.openrouter_base_url,
         api_key=settings.openrouter_api_key,
         timeout=settings.llm_timeout_seconds,

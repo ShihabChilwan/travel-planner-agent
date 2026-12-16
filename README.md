@@ -104,6 +104,7 @@ cp .env.example .env          # macOS / Linux
 | `LLM_PROVIDER` | No | OpenRouter provider to pin, with no fallbacks (default: OpenRouter chooses) |
 | `LLM_TIMEOUT_SECONDS` | No | Timeout per LLM request, in seconds (default `60`) |
 | `LLM_MAX_RETRIES` | No | Retries per LLM request (default `2`) |
+| `JUDGE_MODEL` | No | OpenRouter model that grades answers in evaluations (default: `LLM_MODEL`) |
 | `TAVILY_API_KEY` | Yes | Tavily search API key |
 | `TAVILY_MAX_RESULTS` | No | Results returned per search, 1 to 20 (default `5`) |
 | `LANGSMITH_API_KEY` | No | LangSmith API key, for tracing and evaluation |
@@ -152,6 +153,7 @@ port `5432`, database `travel_planner`, user `travel` and password `travel`.
 | Run all hooks on all files | `uv run pre-commit run --all-files` |
 | Check API keys and model (live requests) | `uv run travel-planner check` |
 | Plan a trip (live requests) | `uv run travel-planner plan "4 days in Lisbon from London, 12 to 15 May 2027, budget 800 EUR"` |
+| Run the evaluation (live requests) | `uv run travel-planner eval` |
 
 Every push and pull request runs the same lint and test checks in GitHub Actions.
 
