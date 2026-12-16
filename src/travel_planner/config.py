@@ -35,6 +35,7 @@ class Settings(BaseSettings):
 
     # Web search
     tavily_api_key: SecretStr
+    tavily_max_results: int = Field(default=5, ge=1, le=20)
 
     # Tracing and evaluation (optional during development)
     langsmith_api_key: SecretStr | None = None

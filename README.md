@@ -90,6 +90,7 @@ cp .env.example .env          # macOS / Linux
 | `LLM_TIMEOUT_SECONDS` | No | Timeout per LLM request, in seconds (default `60`) |
 | `LLM_MAX_RETRIES` | No | Retries per LLM request (default `2`) |
 | `TAVILY_API_KEY` | Yes | Tavily search API key |
+| `TAVILY_MAX_RESULTS` | No | Results returned per search, 1 to 20 (default `5`) |
 | `LANGSMITH_API_KEY` | No | LangSmith API key, for tracing and evaluation |
 | `LANGSMITH_TRACING` | No | Enable LangSmith tracing (default `false`) |
 | `LANGSMITH_PROJECT` | No | LangSmith project name (default `travel-planner-agent`) |
