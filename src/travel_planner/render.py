@@ -35,11 +35,11 @@ def render_plan(plan: TripPlan) -> str:
         lines += ["", "Flights:"]
         for flight in plan.flights:
             departs = f", departs {flight.departure_time}" if flight.departure_time else ""
-            lines.append(f"- {flight.description}{departs}: {money(flight.estimated_price)}")
+            lines.append(f"- {money(flight.estimated_price)}: {flight.description}{departs}")
     if plan.hotels:
         lines += ["", "Hotels:"]
         for hotel in plan.hotels:
-            lines.append(f"- {hotel.name}, {hotel.area}: {money(hotel.price_per_night)} a night")
+            lines.append(f"- {money(hotel.price_per_night)} a night: {hotel.name}, {hotel.area}")
     if plan.costs:
         lines += ["", "Estimated costs:"]
         lines += [f"- {line.category}: {money(line.estimate)}" for line in plan.costs]

@@ -38,6 +38,19 @@ PLAN = TripPlan.model_validate(
                 ],
             }
         ],
+        "flights": [
+            {
+                "description": "TAP, LHR to LIS direct (estimate).",
+                "estimated_price": {"amount": 50, "currency": "EUR"},
+            }
+        ],
+        "hotels": [
+            {
+                "name": "Hotel Lisboa",
+                "area": "Baixa (price from listings).",
+                "price_per_night": {"amount": 95, "currency": "EUR"},
+            }
+        ],
         "costs": [{"category": "food", "estimate": {"amount": 35, "currency": "EUR"}}],
         "total_cost": {"amount": 35, "currency": "EUR"},
         "sources": ["https://example.com/alfama"],
@@ -63,6 +76,8 @@ def test_render_shows_the_plan_readably() -> None:
     assert "Day 1 (2027-05-12)" in text
     assert "evening   Seafood in Alfama [35 EUR]" in text
     assert "Total: 35 EUR" in text
+    assert "- 50 EUR: TAP, LHR to LIS direct (estimate)." in text
+    assert "- 95 EUR a night: Hotel Lisboa, Baixa (price from listings)." in text
     assert "- https://example.com/alfama" in text
 
 
