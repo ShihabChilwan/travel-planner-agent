@@ -7,7 +7,7 @@ any are missing, rather than failing later in the middle of a request.
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,9 +28,18 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     llm_model: str
+    # Pin one OpenRouter provider (its slug, e.g. the model maker's); empty = OpenRouter routes
+    llm_provider: str | None = None
+    llm_timeout_seconds: float = Field(default=60, gt=0)
+    llm_max_retries: int = Field(default=2, ge=0)
+    # Most tokens one model reply may contain, so a runaway reply is cut off
+    llm_max_tokens: int = Field(default=16000, ge=256)
+    # Model that grades answers in evaluations; empty = the same model as LLM_MODEL
+    judge_model: str | None = None
 
     # Web search
     tavily_api_key: SecretStr
+    tavily_max_results: int = Field(default=5, ge=1, le=20)
 
     # Tracing and evaluation (optional during development)
     langsmith_api_key: SecretStr | None = None

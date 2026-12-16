@@ -8,8 +8,10 @@ itinerary within budget, with flight and hotel suggestions and practical informa
 Built with a LangGraph supervisor and workers, MCP tools, RAG, memory, guardrails,
 and LangSmith tracing and evaluation.
 
-> **Status:** project foundation in place (tooling, configuration, local database, CI).
-> Agent features are under development.
+> **Status:** a single LangGraph agent plans trips end to end: web search through Tavily,
+> structured trip plans, LangSmith tracing and an evaluation suite with a recorded
+> baseline. MCP tools, retrieval, memory, the multi-agent supervisor, guardrails and the
+> API and UI are under development.
 
 ## Getting started
 
@@ -44,17 +46,33 @@ uv run travel-planner
 ```
 
 `uv run pytest` reports all tests passing and `uv run travel-planner` prints the installed
-version.
+version. `uv run travel-planner check` then sends one small request to each service and
+reports whether the configured keys and model work.
+
+## Usage
+
+```bash
+# Check that the API keys and model work
+uv run travel-planner check
+
+# Plan a trip
+uv run travel-planner plan "Plan 4 days in Lisbon from 12 to 15 May 2027. I'm flying from London and my budget is 800 EUR."
+
+# The same plan as JSON, in the structure defined by TripPlan
+uv run travel-planner plan "..." --json
+```
+
+Both commands make live requests to OpenRouter and Tavily. With `LANGSMITH_TRACING=true`,
+every `plan` run is traced in the configured LangSmith project.
 
 ## Project structure
 
 ```text
 travel-planner-agent/
 ├── .github/                 # CI workflow (GitHub Actions) and Dependabot configuration
-├── src/travel_planner/      # Application source package
+├── src/travel_planner/      # Application source package (system prompts in prompts/)
 ├── tests/                   # Unit and integration tests (pytest)
 ├── evals/                   # Evaluation datasets and evaluators (LangSmith)
-├── prompts/                 # Versioned system prompts
 ├── docs/decisions/          # Architecture decision records
 ├── docker/postgres/init/    # SQL run once when the database is first created
 ├── docker-compose.yml       # Local services (PostgreSQL with pgvector)
@@ -85,9 +103,15 @@ cp .env.example .env          # macOS / Linux
 | --- | --- | --- |
 | `OPENROUTER_API_KEY` | Yes | OpenRouter API key |
 | `LLM_MODEL` | Yes | OpenRouter model identifier (`provider/model-name`) |
+| `LLM_PROVIDER` | No | OpenRouter provider to pin, with no fallbacks (default: OpenRouter chooses) |
+| `LLM_TIMEOUT_SECONDS` | No | Timeout per LLM request, in seconds (default `60`) |
+| `LLM_MAX_RETRIES` | No | Retries per LLM request (default `2`) |
+| `LLM_MAX_TOKENS` | No | Most tokens in one model reply (default `16000`) |
+| `JUDGE_MODEL` | No | OpenRouter model that grades answers in evaluations (default: `LLM_MODEL`) |
 | `TAVILY_API_KEY` | Yes | Tavily search API key |
+| `TAVILY_MAX_RESULTS` | No | Results returned per search, 1 to 20 (default `5`) |
 | `LANGSMITH_API_KEY` | No | LangSmith API key, for tracing and evaluation |
-| `LANGSMITH_TRACING` | No | Enable LangSmith tracing (default `false`) |
+| `LANGSMITH_TRACING` | No | Trace every agent run in LangSmith (default `false`; needs `LANGSMITH_API_KEY`) |
 | `LANGSMITH_PROJECT` | No | LangSmith project name (default `travel-planner-agent`) |
 | `DATABASE_URL` | No | PostgreSQL connection string (defaults to the local docker-compose database) |
 | `ENVIRONMENT` | No | `development`, `test` or `production` (default `development`) |
@@ -130,6 +154,9 @@ port `5432`, database `travel_planner`, user `travel` and password `travel`.
 | Format | `uv run ruff format .` |
 | Run tests | `uv run pytest` |
 | Run all hooks on all files | `uv run pre-commit run --all-files` |
+| Check API keys and model (live requests) | `uv run travel-planner check` |
+| Plan a trip (live requests) | `uv run travel-planner plan "4 days in Lisbon from London, 12 to 15 May 2027, budget 800 EUR"` |
+| Run the evaluation (live requests) | `uv run travel-planner eval` |
 
 Every push and pull request runs the same lint and test checks in GitHub Actions.
 

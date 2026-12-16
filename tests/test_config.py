@@ -10,12 +10,23 @@ REQUIRED = {
     "LLM_MODEL": "provider/model-name",
     "TAVILY_API_KEY": "test-tavily-key",
 }
+OPTIONAL = (
+    "LANGSMITH_API_KEY",
+    "LANGSMITH_TRACING",
+    "ENVIRONMENT",
+    "LLM_PROVIDER",
+    "LLM_TIMEOUT_SECONDS",
+    "LLM_MAX_RETRIES",
+    "TAVILY_MAX_RESULTS",
+    "JUDGE_MODEL",
+    "LLM_MAX_TOKENS",
+)
 
 
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     """Start every test from a clean environment with only the required variables set."""
-    for name in (*REQUIRED, "LANGSMITH_API_KEY", "LANGSMITH_TRACING", "ENVIRONMENT"):
+    for name in (*REQUIRED, *OPTIONAL):
         monkeypatch.delenv(name, raising=False)
     for name, value in REQUIRED.items():
         monkeypatch.setenv(name, value)
@@ -51,3 +62,16 @@ def test_optional_tracing_is_off_by_default(env: pytest.MonkeyPatch) -> None:
     settings = Settings(_env_file=None)
     assert settings.langsmith_api_key is None
     assert settings.langsmith_tracing is False
+
+
+def test_llm_defaults(env: pytest.MonkeyPatch) -> None:
+    settings = Settings(_env_file=None)
+    assert settings.llm_provider is None
+    assert settings.llm_timeout_seconds == 60
+    assert settings.llm_max_retries == 2
+
+
+def test_negative_retries_are_rejected(env: pytest.MonkeyPatch) -> None:
+    env.setenv("LLM_MAX_RETRIES", "-1")
+    with pytest.raises(ValidationError, match="llm_max_retries"):
+        Settings(_env_file=None)
