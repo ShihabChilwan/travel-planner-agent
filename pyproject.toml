@@ -9,12 +9,13 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.29.0",
     "langchain-openai>=1.8.10",
     "pydantic-settings>=2.16.4",
 ]
 
 [project.scripts]
-travel-planner = "travel_planner:main"
+travel-planner = "travel_planner.cli:run"
 
 [tool.ruff]
 line-length = 100

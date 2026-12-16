@@ -1109,6 +1109,7 @@ name = "travel-planner"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "httpx" },
     { name = "langchain-openai" },
     { name = "pydantic-settings" },
 ]
@@ -1122,6 +1123,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx", specifier = ">=0.29.0" },
     { name = "langchain-openai", specifier = ">=1.8.10" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
 ]

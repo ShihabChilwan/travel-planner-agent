@@ -44,7 +44,8 @@ uv run travel-planner
 ```
 
 `uv run pytest` reports all tests passing and `uv run travel-planner` prints the installed
-version.
+version. `uv run travel-planner check` then sends one small request to each service and
+reports whether the configured keys and model work.
 
 ## Project structure
 
@@ -133,6 +134,7 @@ port `5432`, database `travel_planner`, user `travel` and password `travel`.
 | Format | `uv run ruff format .` |
 | Run tests | `uv run pytest` |
 | Run all hooks on all files | `uv run pre-commit run --all-files` |
+| Check API keys and model (live requests) | `uv run travel-planner check` |
 
 Every push and pull request runs the same lint and test checks in GitHub Actions.
 
