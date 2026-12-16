@@ -52,10 +52,9 @@ reports whether the configured keys and model work.
 ```text
 travel-planner-agent/
 ├── .github/                 # CI workflow (GitHub Actions) and Dependabot configuration
-├── src/travel_planner/      # Application source package
+├── src/travel_planner/      # Application source package (system prompts in prompts/)
 ├── tests/                   # Unit and integration tests (pytest)
 ├── evals/                   # Evaluation datasets and evaluators (LangSmith)
-├── prompts/                 # Versioned system prompts
 ├── docs/decisions/          # Architecture decision records
 ├── docker/postgres/init/    # SQL run once when the database is first created
 ├── docker-compose.yml       # Local services (PostgreSQL with pgvector)
