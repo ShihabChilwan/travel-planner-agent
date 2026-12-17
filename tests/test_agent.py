@@ -78,6 +78,12 @@ def test_system_prompt_contains_today() -> None:
     assert "Today's date is 2026-12-16." in system_prompt(date(2026, 12, 16))
 
 
+def test_system_prompt_covers_the_baseline_fixes() -> None:
+    prompt = system_prompt(date(2026, 12, 16))
+    assert "entry requirements" in prompt  # missing from the Tokyo plan in the baseline
+    assert "in the same reply" in prompt  # independent tool calls run in parallel
+
+
 def test_unreadable_tool_call_gets_a_precise_correction() -> None:
     broken = AIMessage(
         "",
