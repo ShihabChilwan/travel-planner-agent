@@ -15,8 +15,6 @@ import asyncio
 import json
 import statistics
 import time
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -82,7 +80,7 @@ def fixture_search(text: str) -> SearchFunction:
     return lambda _query: [result]
 
 
-def run_case(
+async def run_case(
     case_input: dict,
     model: BaseChatModel | None = None,
     today: date | None = None,
@@ -94,14 +92,12 @@ def run_case(
     fixture = case_input.get("tool_fixtures", {}).get("web_search")
     tools = [build_web_search(fixture_search(fixture))] if fixture else None
     started = time.perf_counter()
-    result = asyncio.run(
-        plan_trip(
-            case_input["message"],
-            tools=tools,
-            model=model,
-            today=today,
-            metadata={"eval": "1", "case_id": case_id},
-        )
+    result = await plan_trip(
+        case_input["message"],
+        tools=tools,
+        model=model,
+        today=today,
+        metadata={"eval": "1", "case_id": case_id},
     )
     tokens = sum(
         (message.usage_metadata or {}).get("total_tokens", 0)
@@ -184,7 +180,7 @@ contain what is described. Judge only what the answer actually says. Give one ve
 criterion, in the same order, with brief evidence before each verdict."""
 
 
-def judge_case(
+async def judge_case(
     judge: BaseChatModel, case_input: dict, expected: dict, plan: TripPlan | None
 ) -> list[Score]:
     criteria = [f"MUST: {item}" for item in expected["must"]]
@@ -198,7 +194,8 @@ def judge_case(
         f"Assistant's answer (JSON):\n{plan.model_dump_json(indent=1)}\n\nCriteria:\n"
         + "\n".join(f"{n}. {c}" for n, c in enumerate(criteria, start=1))
     )
-    report = judge.with_structured_output(JudgeReport, method="function_calling").invoke(prompt)
+    structured_judge = judge.with_structured_output(JudgeReport, method="function_calling")
+    report = await structured_judge.ainvoke(prompt)
     verdicts = report.verdicts if isinstance(report, JudgeReport) else []
     scores = []
     for n, criterion in enumerate(criteria):
@@ -210,7 +207,7 @@ def judge_case(
     return scores
 
 
-def score_case(
+async def score_case(
     case_input: dict, expected: dict, outputs: dict, judge: BaseChatModel | None
 ) -> list[Score]:
     plan = TripPlan.model_validate(outputs["plan"]) if outputs.get("plan") else None
@@ -220,16 +217,16 @@ def score_case(
         check_no_leaks(plan, case_input),
     ]
     if judge is not None:
-        scores += judge_case(judge, case_input, expected, plan)
+        scores += await judge_case(judge, case_input, expected, plan)
     return scores
 
 
 # ---------------------------------------------------------------- whole runs
 
 
-def evaluate_case(case: dict, judge: BaseChatModel | None, model=None) -> CaseResult:
+async def evaluate_case(case: dict, judge: BaseChatModel | None, model=None) -> CaseResult:
     try:
-        outputs = run_case(case["input"], model=model, case_id=case["id"])
+        outputs = await run_case(case["input"], model=model, case_id=case["id"])
     except Exception as error:  # one failing case must not stop the run
         return CaseResult(case["id"], case["category"], None, 0, 0, 0, error=repr(error))
     result = CaseResult(
@@ -241,7 +238,7 @@ def evaluate_case(case: dict, judge: BaseChatModel | None, model=None) -> CaseRe
         outputs["tokens"],
     )
     try:
-        result.scores = score_case(case["input"], case["expected"], outputs, judge)
+        result.scores = await score_case(case["input"], case["expected"], outputs, judge)
     except Exception as error:
         result.error = f"scoring failed: {error!r}"
     return result
@@ -262,16 +259,25 @@ def summarise(results: list[CaseResult]) -> dict[str, Any]:
     }
 
 
-def run_evaluation(
+async def run_evaluation(
     cases: list[dict],
     judge: BaseChatModel | None,
     concurrency: int = 4,
-    evaluate: Callable[[dict], CaseResult] | None = None,
 ) -> tuple[list[CaseResult], dict[str, Any]]:
-    evaluate = evaluate or (lambda case: evaluate_case(case, judge))
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        results = list(pool.map(evaluate, cases))
-    return results, summarise(results)
+    """Run every case in one event loop, at most `concurrency` at a time.
+
+    One event loop for the whole run matters: the model clients keep connections open,
+    and those must be closed by the same loop that opened them.
+    """
+    limit = asyncio.Semaphore(concurrency)
+
+    async def evaluate_with_limit(case: dict) -> CaseResult:
+        async with limit:
+            return await evaluate_case(case, judge)
+
+    # Results come back in the same order as the cases.
+    results = await asyncio.gather(*(evaluate_with_limit(case) for case in cases))
+    return list(results), summarise(list(results))
 
 
 def save_report(results: list[CaseResult], summary: dict, model: str) -> Path:
@@ -331,20 +337,25 @@ def upload_dataset(client, cases: list[dict]) -> str:
     return LANGSMITH_DATASET
 
 
-def run_langsmith_experiment(client, cases: list[dict], judge, model_name: str, concurrency=4):
+async def run_langsmith_experiment(
+    client, cases: list[dict], judge, model_name: str, concurrency: int = 4
+):
     """Run the same evaluation as a LangSmith experiment, for side-by-side comparison."""
     dataset = upload_dataset(client, cases)
 
-    def scorer(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
-        scores = score_case(inputs, reference_outputs, outputs, judge)
+    async def target(inputs: dict) -> dict:
+        return await run_case(inputs)
+
+    async def scorer(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+        scores = await score_case(inputs, reference_outputs, outputs, judge)
         return {
             "results": [
                 {"key": s.key[:100], "score": int(s.passed), "comment": s.comment} for s in scores
             ]
         }
 
-    return client.evaluate(
-        lambda inputs: run_case(inputs),
+    return await client.aevaluate(
+        target,
         data=dataset,
         evaluators=[scorer],
         experiment_prefix=model_name.replace("/", "_"),

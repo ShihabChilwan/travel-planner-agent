@@ -91,12 +91,16 @@ def evaluate(case_ids: list[str], use_judge: bool, langsmith: bool, concurrency:
 
         client = Client(api_key=settings.langsmith_api_key.get_secret_value())
         print(f"Running {len(cases)} cases as a LangSmith experiment...", file=sys.stderr)
-        evaluation.run_langsmith_experiment(client, cases, judge, settings.llm_model, concurrency)
+        asyncio.run(
+            evaluation.run_langsmith_experiment(
+                client, cases, judge, settings.llm_model, concurrency
+            )
+        )
         print("Done: open the dataset's Experiments tab in LangSmith.", file=sys.stderr)
         return 0
 
     print(f"Running {len(cases)} cases (live requests)...", file=sys.stderr)
-    results, summary = evaluation.run_evaluation(cases, judge, concurrency)
+    results, summary = asyncio.run(evaluation.run_evaluation(cases, judge, concurrency))
     print(evaluation.format_table(results, summary))
     path = evaluation.save_report(results, summary, settings.llm_model)
     print(f"\nFull report: {path}", file=sys.stderr)

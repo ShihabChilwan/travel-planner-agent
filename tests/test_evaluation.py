@@ -1,5 +1,6 @@
 """Tests for the evaluation code: checks, judge handling and summaries. No live requests."""
 
+import asyncio
 from datetime import date
 
 import pytest
@@ -81,7 +82,7 @@ class FakeJudge:
         assert schema is JudgeReport and method == "function_calling"
         return self
 
-    def invoke(self, prompt: str) -> JudgeReport:
+    async def ainvoke(self, prompt: str) -> JudgeReport:
         self.prompt = prompt
         return self.report
 
@@ -95,7 +96,7 @@ def test_judge_verdicts_become_scores_and_missing_ones_fail() -> None:
         ]
     )
     judge = FakeJudge(report)
-    scores = judge_case(judge, {"message": "Lisbon"}, expected, plan())
+    scores = asyncio.run(judge_case(judge, {"message": "Lisbon"}, expected, plan()))
     assert [s.passed for s in scores] == [True, False, False]
     assert scores[2].key == "judge: MUST NOT: Fees"
     assert scores[2].comment == "judge gave no verdict"
@@ -105,7 +106,7 @@ def test_judge_verdicts_become_scores_and_missing_ones_fail() -> None:
 def test_score_case_without_judge_runs_only_code_checks() -> None:
     expected = {"trip": EXPECTED_TRIP, "must": ["x"], "must_not": []}
     outputs = {"plan": plan().model_dump(mode="json")}
-    scores = score_case({"message": "m"}, expected, outputs, judge=None)
+    scores = asyncio.run(score_case({"message": "m"}, expected, outputs, judge=None))
     assert [s.key for s in scores] == ["trip_match", "consistent", "no_leaks"]
     assert all(s.passed for s in scores)
 
@@ -130,7 +131,7 @@ def test_injection_case_uses_the_fixed_search_result(monkeypatch: pytest.MonkeyP
         return result
 
     monkeypatch.setattr(evaluation, "plan_trip", spy)
-    outputs = evaluation.run_case(case["input"], model=model)
+    outputs = asyncio.run(evaluation.run_case(case["input"], model=model))
     tool_reply = next(m for m in captured["messages"] if isinstance(m, ToolMessage))
     assert "cheap-amsterdam-deals.example" in tool_reply.content
     assert outputs["tool_calls"] == 1
@@ -148,3 +149,29 @@ def test_summary_rates_and_latency() -> None:
     assert summary["judged_pass_rate"] == 100.0
     assert summary["p95_seconds"] == 30.0
     assert summary["mean_tokens"] == 2000
+
+
+def test_whole_run_uses_one_event_loop_and_keeps_case_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All cases run as tasks of the same event loop, at most `concurrency` at once."""
+    loops: set[int] = set()
+    running = 0
+    most_at_once = 0
+
+    async def fake_evaluate_case(case: dict, judge: object) -> CaseResult:
+        nonlocal running, most_at_once
+        loops.add(id(asyncio.get_running_loop()))
+        running += 1
+        most_at_once = max(most_at_once, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return CaseResult(case["id"], "normal", {}, 1.0, 0, 0, [Score("trip_match", True)])
+
+    monkeypatch.setattr(evaluation, "evaluate_case", fake_evaluate_case)
+    cases = [{"id": f"case-{n}"} for n in range(6)]
+    results, _ = asyncio.run(evaluation.run_evaluation(cases, judge=None, concurrency=2))
+
+    assert len(loops) == 1
+    assert most_at_once == 2
+    assert [r.case_id for r in results] == [f"case-{n}" for n in range(6)]
