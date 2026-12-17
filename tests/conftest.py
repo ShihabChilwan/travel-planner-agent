@@ -30,6 +30,10 @@ def database_url() -> str:
     try:
         with psycopg.connect(url, connect_timeout=2, autocommit=True) as connection:
             connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
-    except psycopg.OperationalError:
-        pytest.skip("no PostgreSQL available (start it with 'docker compose up -d')")
+    except psycopg.OperationalError as error:
+        # Name the address and the reason, so a skip can be told apart from a wrong address.
+        address = psycopg.conninfo.conninfo_to_dict(url)
+        where = f"{address.get('host')}:{address.get('port', 5432)}"
+        reason = str(error).strip().splitlines()[-1]
+        pytest.skip(f"no PostgreSQL at {where} ({reason}); start it with 'docker compose up -d'")
     return url
