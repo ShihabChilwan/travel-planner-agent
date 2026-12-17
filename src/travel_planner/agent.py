@@ -14,6 +14,7 @@ waits for its answer, others can run at the same time.
 """
 
 import asyncio
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import date
 from importlib.resources import files
@@ -28,11 +29,13 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.tools import BaseTool
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from pydantic import ValidationError
 
 from travel_planner.llm import get_chat_model
 from travel_planner.mcp_client import mcp_tools
+from travel_planner.memory import conversation_memory
 from travel_planner.schemas import TripPlan
 
 ANSWER_TOOL = "TripPlan"
@@ -73,8 +76,13 @@ def build_agent(
     tools: list[BaseTool],
     model: BaseChatModel | None = None,
     max_tool_calls: int = MAX_TOOL_CALLS,
+    checkpointer: BaseCheckpointSaver | None = None,
 ):
-    """Build and compile the agent graph around the given tools."""
+    """Build and compile the agent graph around the given tools.
+
+    With a checkpointer, the graph's state is saved after every step under a thread id,
+    so a later run with the same thread id continues the conversation.
+    """
     model = model or get_chat_model()
     tools_by_name = {tool.name: tool for tool in tools}
     with_tools = model.bind_tools([*tools, TripPlan])
@@ -146,7 +154,11 @@ def build_agent(
             feedback = f"TripPlan was invalid. Fix these errors and call it again:\n{error}"
             replies = [ToolMessage(feedback, tool_call_id=call["id"]) for call in calls]
             return {"messages": replies, "corrections": state["corrections"] + 1}
-        return {"plan": plan}
+        # Answer the TripPlan call too, so a continued conversation has a complete history.
+        replies = [
+            ToolMessage("Plan delivered to the traveller.", tool_call_id=c["id"]) for c in calls
+        ]
+        return {"plan": plan, "messages": replies}
 
     def after_finish(state: AgentState) -> Literal["model", "__end__"]:
         if state.get("plan") is None and state["corrections"] <= MAX_CORRECTIONS:
@@ -188,7 +200,7 @@ def build_agent(
     graph.add_conditional_edges("finish", after_finish)
     graph.add_edge("repair", "model")
     graph.add_edge("nudge", "model")
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
 
 async def run_agent(
@@ -196,19 +208,32 @@ async def run_agent(
     message: str,
     today: date | None = None,
     metadata: dict[str, str] | None = None,
+    thread_id: str | None = None,
 ) -> AgentResult:
-    """Run a built agent on one traveller message."""
-    first_messages = [
-        SystemMessage(system_prompt(today or date.today())),
-        HumanMessage(message),
-    ]
+    """Run a built agent on one traveller message.
+
+    With a thread id, the message is added to that conversation's saved history; the
+    system prompt is only added when the conversation is new.
+    """
+    config = {
+        "recursion_limit": 2 * (MAX_TOOL_CALLS + MAX_CORRECTIONS) + 10,
+        "run_name": "plan_trip",
+        "metadata": metadata or {},
+    }
+    is_new_conversation = True
+    if thread_id is not None:
+        config["configurable"] = {"thread_id": thread_id}
+        saved = await agent.aget_state(config)
+        is_new_conversation = not saved.values.get("messages")
+
+    new_messages = [HumanMessage(message)]
+    if is_new_conversation:
+        new_messages.insert(0, SystemMessage(system_prompt(today or date.today())))
+
+    # The counters and the plan start fresh for every message; the history carries over.
     state = await agent.ainvoke(
-        {"messages": first_messages, "plan": None, "tool_calls": 0, "corrections": 0},
-        config={
-            "recursion_limit": 2 * (MAX_TOOL_CALLS + MAX_CORRECTIONS) + 10,
-            "run_name": "plan_trip",
-            "metadata": metadata or {},
-        },
+        {"messages": new_messages, "plan": None, "tool_calls": 0, "corrections": 0},
+        config=config,
     )
     return AgentResult(state.get("plan"), state["messages"], state["tool_calls"])
 
@@ -219,17 +244,20 @@ async def plan_trip(
     model: BaseChatModel | None = None,
     today: date | None = None,
     metadata: dict[str, str] | None = None,
+    thread_id: str | None = None,
 ) -> AgentResult:
     """Plan a trip from one message.
 
     By default the tools come from the MCP server, which is started for this run and
     stopped afterwards. Tests and the evaluation's injection case pass their own tools.
-    `metadata` is attached to the LangSmith trace, so runs can be filtered by it.
+    With a thread id, the conversation is saved in the database and continued on the
+    next run with the same id. `metadata` is attached to the LangSmith trace.
     """
-    if tools is not None:
-        agent = build_agent(tools, model)
-        return await run_agent(agent, message, today, metadata)
-
-    async with mcp_tools() as server_tools:
-        agent = build_agent(server_tools, model)
-        return await run_agent(agent, message, today, metadata)
+    async with AsyncExitStack() as stack:
+        if tools is None:
+            tools = await stack.enter_async_context(mcp_tools())
+        checkpointer = None
+        if thread_id is not None:
+            checkpointer = await stack.enter_async_context(conversation_memory())
+        agent = build_agent(tools, model, checkpointer=checkpointer)
+        return await run_agent(agent, message, today, metadata, thread_id)

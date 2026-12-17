@@ -63,6 +63,10 @@ uv run travel-planner plan "Plan 4 days in Lisbon from 12 to 15 May 2027. I'm fl
 
 # The same plan as JSON, in the structure defined by TripPlan
 uv run travel-planner plan "..." --json
+
+# A saved conversation: the second message continues the first
+uv run travel-planner plan "4 days in Lisbon in May, budget 800 EUR" --thread lisbon
+uv run travel-planner plan "Make day 2 more relaxed" --thread lisbon
 ```
 
 Both commands make live requests to OpenRouter, Tavily and Open-Meteo. With

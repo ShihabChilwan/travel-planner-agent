@@ -11,6 +11,7 @@ from travel_planner import __version__
 from travel_planner.agent import plan_trip
 from travel_planner.checks import run_checks
 from travel_planner.config import Settings, get_settings
+from travel_planner.database import DatabaseUnavailableError
 from travel_planner.render import render_plan
 from travel_planner.tracing import configure_tracing
 
@@ -36,7 +37,7 @@ def check() -> int:
     return 1 if any(result.ok is False for result in results) else 0
 
 
-def plan(message: str, as_json: bool) -> int:
+def plan(message: str, as_json: bool, thread: str | None = None) -> int:
     """Run the agent on one message and print the plan. Returns the exit code."""
     settings = load_settings()
     if settings is None:
@@ -48,7 +49,13 @@ def plan(message: str, as_json: bool) -> int:
     print("Planning... (this makes live model and tool requests)", file=sys.stderr)
     started = time.perf_counter()
     metadata = {"model": settings.llm_model, "provider": settings.llm_provider or "auto"}
-    result = asyncio.run(plan_trip(message, metadata=metadata))
+    if thread is not None:
+        metadata["thread"] = thread
+    try:
+        result = asyncio.run(plan_trip(message, metadata=metadata, thread_id=thread))
+    except DatabaseUnavailableError as error:
+        print(f"--thread needs the database. {error}", file=sys.stderr)
+        return 2
     seconds = time.perf_counter() - started
 
     if result.plan is None:
@@ -129,7 +136,6 @@ async def ingest_cities(settings: Settings, cities: list[str]) -> int:
 
 def ingest(cities: list[str]) -> int:
     """Download, chunk, embed and store city guides. Returns the exit code."""
-    from travel_planner.database import DatabaseUnavailableError
     from travel_planner.knowledge import DEFAULT_CITIES
 
     settings = load_settings()
@@ -150,6 +156,9 @@ def main(argv: list[str] | None = None) -> int:
     plan_parser = commands.add_parser("plan", help="plan a trip from a message (live requests)")
     plan_parser.add_argument("message", help='the trip request, in quotes: "4 days in Lisbon..."')
     plan_parser.add_argument("--json", action="store_true", help="print the plan as JSON")
+    plan_parser.add_argument(
+        "--thread", help="continue (or start) a saved conversation with this name"
+    )
     ingest_parser = commands.add_parser("ingest", help="load city guides into the database")
     ingest_parser.add_argument("cities", nargs="*", help="cities to load (default: all)")
     eval_parser = commands.add_parser("eval", help="run the evaluation dataset (live requests)")
@@ -170,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             flush_traces()
     if args.command == "plan":
         try:
-            return plan(args.message, args.json)
+            return plan(args.message, args.json, args.thread)
         finally:
             flush_traces()
     print(f"travel-planner {__version__}")

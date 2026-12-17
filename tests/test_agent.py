@@ -122,7 +122,7 @@ def test_several_tool_calls_in_one_reply_all_run() -> None:
     assert sorted(queries) == ["flights", "hotels"]
     assert result.tool_calls == 2
     replies = [m.tool_call_id for m in result.messages if isinstance(m, ToolMessage)]
-    assert replies == ["a", "b"]
+    assert replies[:2] == ["a", "b"]  # then the reply to the final TripPlan call
 
 
 def test_unknown_tool_is_reported_to_the_model() -> None:

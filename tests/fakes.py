@@ -15,6 +15,7 @@ class ScriptedModel(BaseChatModel):
 
     replies: list[AIMessage]
     bound: list[list[str]] = []
+    seen: list[list] = []
     calls: int = 0
 
     @property
@@ -26,6 +27,7 @@ class ScriptedModel(BaseChatModel):
         return _Bound(self, names)
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        self.seen.append(list(messages))
         reply = self.replies[self.calls]
         self.calls += 1
         return ChatResult(generations=[ChatGeneration(message=reply)])

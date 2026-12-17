@@ -9,6 +9,7 @@ One database holds three kinds of data:
 
 import psycopg
 from pgvector.psycopg import register_vector_async
+from psycopg.rows import dict_row
 
 from travel_planner.config import Settings, get_settings
 
@@ -34,3 +35,18 @@ async def connect(settings: Settings | None = None) -> psycopg.AsyncConnection:
         raise DatabaseUnavailableError(f"The database is not reachable. {START_HINT}") from error
     await register_vector_async(connection)
     return connection
+
+
+async def connect_for_langgraph(settings: Settings | None = None) -> psycopg.AsyncConnection:
+    """Open a connection in the form LangGraph's Postgres checkpointer and store expect:
+    rows as dictionaries, and no prepared statements."""
+    try:
+        return await psycopg.AsyncConnection.connect(
+            database_url(settings),
+            autocommit=True,
+            prepare_threshold=0,
+            row_factory=dict_row,
+            connect_timeout=5,
+        )
+    except psycopg.OperationalError as error:
+        raise DatabaseUnavailableError(f"The database is not reachable. {START_HINT}") from error

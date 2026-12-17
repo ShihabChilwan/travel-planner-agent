@@ -10,12 +10,18 @@ from contextlib import asynccontextmanager
 
 import psycopg
 from pgvector.psycopg import register_vector_async
+from psycopg.rows import dict_row
 
 
 @asynccontextmanager
-async def isolated_connection(url: str) -> AsyncIterator[psycopg.AsyncConnection]:
+async def isolated_connection(
+    url: str, for_langgraph: bool = False
+) -> AsyncIterator[psycopg.AsyncConnection]:
+    """`for_langgraph` opens the connection in the form LangGraph's checkpointer and
+    store expect: rows as dictionaries, no prepared statements."""
     schema = f"test_{uuid.uuid4().hex[:12]}"
-    connection = await psycopg.AsyncConnection.connect(url, autocommit=True)
+    options = {"prepare_threshold": 0, "row_factory": dict_row} if for_langgraph else {}
+    connection = await psycopg.AsyncConnection.connect(url, autocommit=True, **options)
     async with connection:
         await register_vector_async(connection)
         await connection.execute(f"CREATE SCHEMA {schema}")
