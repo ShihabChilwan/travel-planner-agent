@@ -52,8 +52,11 @@ reports whether the configured keys and model work.
 ## Usage
 
 ```bash
-# Check that the API keys and model work
+# Check that the API keys, model and database work
 uv run travel-planner check
+
+# Load the Wikivoyage city guides into the database (once, and to refresh them)
+uv run travel-planner ingest
 
 # Plan a trip
 uv run travel-planner plan "Plan 4 days in Lisbon from 12 to 15 May 2027. I'm flying from London and my budget is 800 EUR."
@@ -117,6 +120,8 @@ cp .env.example .env          # macOS / Linux
 | `JUDGE_MODEL` | No | OpenRouter model that grades answers in evaluations (default: `LLM_MODEL`) |
 | `TAVILY_API_KEY` | Yes | Tavily search API key |
 | `TAVILY_MAX_RESULTS` | No | Results returned per search, 1 to 20 (default `5`) |
+| `EMBEDDING_MODEL` | No | OpenRouter embedding model for the city guides (default `openai/text-embedding-3-small`) |
+| `EMBEDDING_DIMENSIONS` | No | Vector size of the embedding model (default `1536`) |
 | `LANGSMITH_API_KEY` | No | LangSmith API key, for tracing and evaluation |
 | `LANGSMITH_TRACING` | No | Trace every agent run in LangSmith (default `false`; needs `LANGSMITH_API_KEY`) |
 | `LANGSMITH_PROJECT` | No | LangSmith project name (default `travel-planner-agent`) |
@@ -163,6 +168,7 @@ port `5432`, database `travel_planner`, user `travel` and password `travel`.
 | Run all hooks on all files | `uv run pre-commit run --all-files` |
 | Check API keys and model (live requests) | `uv run travel-planner check` |
 | Plan a trip (live requests) | `uv run travel-planner plan "4 days in Lisbon from London, 12 to 15 May 2027, budget 800 EUR"` |
+| Load the city guides into the database | `uv run travel-planner ingest` |
 | Run the evaluation (live requests) | `uv run travel-planner eval` |
 
 Every push and pull request runs the same lint and test checks in GitHub Actions.

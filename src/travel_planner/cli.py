@@ -1,4 +1,4 @@
-"""Command-line interface: `travel-planner [--version | check | plan MESSAGE | eval]`."""
+"""Command-line interface: `travel-planner [--version | check | plan | ingest | eval]`."""
 
 import argparse
 import asyncio
@@ -107,6 +107,41 @@ def evaluate(case_ids: list[str], use_judge: bool, langsmith: bool, concurrency:
     return 0
 
 
+async def ingest_cities(settings: Settings, cities: list[str]) -> int:
+    """Load each city's guide into the knowledge base. Returns the exit code."""
+    from travel_planner.database import connect
+    from travel_planner.knowledge import create_table, get_embeddings, ingest_city
+
+    connection = await connect(settings)
+    embeddings = get_embeddings(settings)
+    failures = 0
+    async with connection:
+        await create_table(connection, settings.embedding_dimensions)
+        for city in cities:
+            try:
+                chunk_count = await ingest_city(connection, city, embeddings)
+                print(f"{city}: {chunk_count} chunks")
+            except Exception as error:
+                failures += 1
+                print(f"{city}: failed ({type(error).__name__}: {error})", file=sys.stderr)
+    return 1 if failures else 0
+
+
+def ingest(cities: list[str]) -> int:
+    """Download, chunk, embed and store city guides. Returns the exit code."""
+    from travel_planner.database import DatabaseUnavailableError
+    from travel_planner.knowledge import DEFAULT_CITIES
+
+    settings = load_settings()
+    if settings is None:
+        return 2
+    try:
+        return asyncio.run(ingest_cities(settings, cities or DEFAULT_CITIES))
+    except DatabaseUnavailableError as error:
+        print(error, file=sys.stderr)
+        return 2
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="travel-planner", description="Travel Planner Agent")
     parser.add_argument("--version", action="version", version=f"travel-planner {__version__}")
@@ -115,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     plan_parser = commands.add_parser("plan", help="plan a trip from a message (live requests)")
     plan_parser.add_argument("message", help='the trip request, in quotes: "4 days in Lisbon..."')
     plan_parser.add_argument("--json", action="store_true", help="print the plan as JSON")
+    ingest_parser = commands.add_parser("ingest", help="load city guides into the database")
+    ingest_parser.add_argument("cities", nargs="*", help="cities to load (default: all)")
     eval_parser = commands.add_parser("eval", help="run the evaluation dataset (live requests)")
     eval_parser.add_argument("--case", action="append", default=[], help="run only this case id")
     eval_parser.add_argument("--no-judge", action="store_true", help="code checks only")
@@ -124,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "check":
         return check()
+    if args.command == "ingest":
+        return ingest(args.cities)
     if args.command == "eval":
         try:
             return evaluate(args.case, not args.no_judge, args.langsmith, args.concurrency)
