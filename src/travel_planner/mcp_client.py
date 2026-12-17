@@ -13,20 +13,35 @@ from contextlib import asynccontextmanager
 from langchain_core.tools import BaseTool
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
+from mcp.client.stdio import get_default_environment
+
+from travel_planner.config import Settings
 
 SERVER_NAME = "travel"
 
 
-def server_connection() -> dict:
-    """How to start the server: this Python, running the server module, over stdio.
+def server_environment() -> dict[str, str]:
+    """The environment the server starts with: only what it needs.
 
-    The server receives this process's environment, so it sees the same API keys.
+    That is the basic variables MCP passes by default (such as PATH and HOME), plus this
+    project's settings that are set, such as the API keys. Everything else, like the
+    terminal's prompt, stays out.
     """
+    environment = get_default_environment()
+    for field_name in Settings.model_fields:
+        variable = field_name.upper()
+        if variable in os.environ:
+            environment[variable] = os.environ[variable]
+    return environment
+
+
+def server_connection() -> dict:
+    """How to start the server: this Python, running the server module, over stdio."""
     return {
         "transport": "stdio",
         "command": sys.executable,
         "args": ["-m", "travel_planner.mcp_server"],
-        "env": dict(os.environ),
+        "env": server_environment(),
     }
 
 

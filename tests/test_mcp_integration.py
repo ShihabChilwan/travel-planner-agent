@@ -7,11 +7,12 @@ weather call uses past dates, which the tool answers without looking anything up
 
 import asyncio
 
+import pytest
 from fakes import ScriptedModel, call
 from langchain_core.messages import ToolMessage
 
 from travel_planner.agent import plan_trip
-from travel_planner.mcp_client import mcp_tools
+from travel_planner.mcp_client import mcp_tools, server_environment
 
 PAST_DATES = {"city": "Lisbon", "start_date": "2025-03-10", "end_date": "2025-03-12"}
 CLARIFY = {"status": "needs_clarification", "summary": "Those dates have passed."}
@@ -46,3 +47,14 @@ def test_the_agent_runs_with_the_server_tools() -> None:
     assert model.bound[0] == ["web_search", "weather", "TripPlan"]
     tool_reply = next(m for m in result.messages if isinstance(m, ToolMessage))
     assert tool_reply.content == "Those dates are in the past, so there is no weather to look up."
+
+
+def test_the_server_gets_the_project_settings_but_not_the_whole_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TAVILY_API_KEY", "test-tavily-key")
+    monkeypatch.setenv("PS1", "${unexpanded} prompt")
+    environment = server_environment()
+    assert environment["TAVILY_API_KEY"] == "test-tavily-key"
+    assert "PATH" in environment
+    assert "PS1" not in environment
