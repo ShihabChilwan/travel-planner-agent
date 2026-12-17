@@ -12,6 +12,7 @@ from db_helpers import isolated_connection
 from fakes import HashEmbeddings
 
 from travel_planner import knowledge
+from travel_planner.database import DatabaseUnavailableError
 from travel_planner.knowledge import Hit, create_table, format_hits, search, store_chunks
 from travel_planner.wikivoyage import Chunk
 
@@ -86,3 +87,43 @@ def test_results_credit_wikivoyage_with_each_source() -> None:
 
 def test_no_guide_suggests_web_search() -> None:
     assert "Use web_search instead" in format_hits("Atlantis", [])
+
+
+def test_lookup_without_a_database_suggests_web_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def unreachable(settings):
+        raise DatabaseUnavailableError("down")
+
+    monkeypatch.setattr(knowledge, "connect", unreachable)
+    text = asyncio.run(knowledge.look_up_city_guide("Lisbon", "where to eat", settings=object()))
+    assert text == "The city guides are not available right now. Use web_search instead."
+
+
+def test_lookup_before_any_ingest_says_no_guide(database_url: str, monkeypatch) -> None:
+    """With an empty schema the table does not exist yet; that reads as 'no guide'."""
+
+    async def scenario() -> str:
+        async with isolated_connection(database_url) as connection:
+
+            async def same_connection(settings):
+                return _NonClosing(connection)
+
+            monkeypatch.setattr(knowledge, "connect", same_connection)
+            monkeypatch.setattr(knowledge, "get_embeddings", lambda s: HashEmbeddings(DIMENSIONS))
+            return await knowledge.look_up_city_guide("Lisbon", "food", settings=object())
+
+    assert "No city guide is loaded for 'Lisbon'" in asyncio.run(scenario())
+
+
+class _NonClosing:
+    """Wraps the test's connection so look_up_city_guide's `async with` leaves it open."""
+
+    def __init__(self, connection) -> None:
+        self.connection = connection
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc) -> None: ...
+
+    async def execute(self, *args, **kwargs):
+        return await self.connection.execute(*args, **kwargs)

@@ -8,10 +8,12 @@ vector and return the chunks whose vectors are closest to it.
 from dataclasses import dataclass
 
 import psycopg
+import psycopg.errors
 from langchain_core.embeddings import Embeddings
 from langchain_openai import OpenAIEmbeddings
 
 from travel_planner.config import Settings, get_settings
+from travel_planner.database import DatabaseUnavailableError, connect
 from travel_planner.wikivoyage import LICENSE, Chunk, fetch_guide, make_chunks
 
 TABLE = "city_guide_chunks"
@@ -119,6 +121,34 @@ async def search(
         )
     ).fetchall()
     return [Hit(section, url, content, distance) for section, url, content, distance in rows]
+
+
+CITY_GUIDE_DESCRIPTION = (
+    "Look up a city's Wikivoyage travel guide: neighbourhoods, sights, food, getting "
+    "around, safety and local customs. Ask one specific question per call. For current "
+    "information such as prices, opening hours, flights and hotels, use web_search."
+)
+
+
+async def look_up_city_guide(city: str, question: str, settings: Settings | None = None) -> str:
+    """Search a city's guide and return the passages as text for the model.
+
+    Problems become messages rather than errors, so the agent can fall back to web search.
+    """
+    settings = settings or get_settings()
+    try:
+        connection = await connect(settings)
+    except DatabaseUnavailableError:
+        return "The city guides are not available right now. Use web_search instead."
+    async with connection:
+        try:
+            hits = await search(connection, get_embeddings(settings), city, question)
+        except psycopg.errors.UndefinedTable:
+            # Nothing has been ingested yet.
+            hits = []
+        except Exception as error:
+            return f"City guide search failed ({type(error).__name__}). Use web_search instead."
+    return format_hits(city, hits)
 
 
 def format_hits(city: str, hits: list[Hit]) -> str:

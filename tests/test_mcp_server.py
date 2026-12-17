@@ -15,7 +15,8 @@ from travel_planner.tools import SearchResult
 
 def test_server_offers_its_tools_with_descriptions_and_arguments() -> None:
     offered = {tool.name: tool for tool in asyncio.run(server.list_tools())}
-    assert set(offered) == {"web_search", "weather"}
+    assert set(offered) == {"web_search", "weather", "city_guide"}
+    assert list(offered["city_guide"].inputSchema["properties"]) == ["city", "question"]
     assert "flights" in offered["web_search"].description
     assert list(offered["web_search"].inputSchema["properties"]) == ["query"]
     assert list(offered["weather"].inputSchema["properties"]) == [

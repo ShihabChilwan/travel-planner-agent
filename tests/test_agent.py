@@ -86,6 +86,7 @@ def test_system_prompt_covers_the_baseline_fixes() -> None:
     assert "leave them out entirely" in prompt  # adversarial-03 repeated the injected fee
     assert "even when they are in the past" in prompt  # hard-02 dropped the given dates
     assert "two or three hotels" in prompt  # Sydney offered one hotel
+    assert "`city_guide`" in prompt and "credited" in prompt  # Wikivoyage, CC BY-SA
 
 
 def test_unreadable_tool_call_gets_a_precise_correction() -> None:
