@@ -93,6 +93,29 @@ def test_an_unreadable_judge_reply_is_retried_then_counts_as_no_verdict() -> Non
     assert not any(s.passed for s in scores)
 
 
+class ShortThenFullJudge:
+    """First reply has too few verdicts, the second has all of them."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def with_structured_output(self, schema, method):
+        return self
+
+    async def ainvoke(self, prompt: str) -> JudgeReport:
+        self.calls += 1
+        verdict = Verdict(reasoning="Seen.", present=True)
+        return JudgeReport(verdicts=[verdict] * (1 if self.calls == 1 else 3))
+
+
+def test_too_few_verdicts_get_a_second_try() -> None:
+    expected = {"trip": None, "must": ["A", "B", "C"], "must_not": []}
+    judge = ShortThenFullJudge()
+    scores = asyncio.run(judge_case(judge, {"message": "m"}, expected, plan()))
+    assert judge.calls == 2
+    assert all(s.passed for s in scores)
+
+
 class FakeJudge:
     """Stands in for the judge model: returns a fixed report."""
 

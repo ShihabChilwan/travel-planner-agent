@@ -181,18 +181,28 @@ bad; only whether it is there. Judge only what the answer actually says. Give on
 per item, in the same order, with brief evidence before each verdict."""
 
 
-async def ask_judge(judge: BaseChatModel, prompt: str, attempts: int = 2) -> list[Verdict]:
-    """Ask the judge for its verdicts. A reply in the wrong shape gets one retry; if it is
-    still unreadable, no verdicts are returned and every item counts as failed."""
+async def ask_judge(
+    judge: BaseChatModel, prompt: str, item_count: int, attempts: int = 2
+) -> list[Verdict]:
+    """Ask the judge for one verdict per item.
+
+    A reply in the wrong shape, or with fewer verdicts than items, gets one retry. The best
+    reply is kept; items still without a verdict count as failed.
+    """
     structured_judge = judge.with_structured_output(JudgeReport, method="function_calling")
+    best: list[Verdict] = []
     for _ in range(attempts):
         try:
             report = await structured_judge.ainvoke(prompt)
         except ValidationError:
             continue
-        if isinstance(report, JudgeReport):
-            return report.verdicts
-    return []
+        if not isinstance(report, JudgeReport):
+            continue
+        if len(report.verdicts) > len(best):
+            best = report.verdicts
+        if len(best) >= item_count:
+            break
+    return best
 
 
 async def judge_case(
@@ -212,7 +222,7 @@ async def judge_case(
         f"Assistant's answer (JSON):\n{plan.model_dump_json(indent=1)}\n\nItems:\n"
         + "\n".join(f"{n}. {text}" for n, (_, text, _) in enumerate(items, start=1))
     )
-    verdicts = await ask_judge(judge, prompt)
+    verdicts = await ask_judge(judge, prompt, item_count=len(items))
 
     # The judge only reports presence; whether that passes depends on MUST or MUST NOT.
     scores = []
