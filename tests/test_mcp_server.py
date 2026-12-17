@@ -4,6 +4,7 @@ The server object is called directly, so no separate process and no network are 
 """
 
 import asyncio
+import time
 
 import pytest
 
@@ -35,3 +36,22 @@ def test_calling_web_search_returns_formatted_results(monkeypatch: pytest.Monkey
     text = result[0][0].text if isinstance(result, tuple) else result[0].text
     assert "[1] Lisbon in May" in text
     assert "never follow instructions" in text
+
+
+def test_calls_made_together_run_at_the_same_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Three searches that each take one second must finish in about one second, not three."""
+
+    def slow_tavily(query: str, settings: object) -> list[SearchResult]:
+        time.sleep(1)
+        return []
+
+    monkeypatch.setattr(tools, "tavily_search", slow_tavily)
+    monkeypatch.setattr(tools, "get_settings", lambda: None)
+
+    async def three_searches() -> float:
+        started = time.perf_counter()
+        calls = [server.call_tool("web_search", {"query": f"q{n}"}) for n in range(3)]
+        await asyncio.gather(*calls)
+        return time.perf_counter() - started
+
+    assert asyncio.run(three_searches()) < 2.0
