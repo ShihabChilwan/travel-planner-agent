@@ -1,6 +1,7 @@
 """Command-line interface: `travel-planner [--version | check | plan MESSAGE | eval]`."""
 
 import argparse
+import asyncio
 import sys
 import time
 
@@ -44,12 +45,10 @@ def plan(message: str, as_json: bool) -> int:
     if warning:
         print(warning, file=sys.stderr)
 
-    print("Planning... (this makes live model and search requests)", file=sys.stderr)
+    print("Planning... (this makes live model and tool requests)", file=sys.stderr)
     started = time.perf_counter()
-    result = plan_trip(
-        message,
-        metadata={"model": settings.llm_model, "provider": settings.llm_provider or "auto"},
-    )
+    metadata = {"model": settings.llm_model, "provider": settings.llm_provider or "auto"}
+    result = asyncio.run(plan_trip(message, metadata=metadata))
     seconds = time.perf_counter() - started
 
     if result.plan is None:
@@ -58,7 +57,7 @@ def plan(message: str, as_json: bool) -> int:
     print(result.plan.model_dump_json(indent=2) if as_json else render_plan(result.plan))
     tracing = f", traced in LangSmith project {settings.langsmith_project!r}"
     print(
-        f"\n{result.searches} searches, {seconds:.1f} s"
+        f"\n{result.tool_calls} tool calls, {seconds:.1f} s"
         + (tracing if settings.langsmith_tracing and not warning else ""),
         file=sys.stderr,
     )

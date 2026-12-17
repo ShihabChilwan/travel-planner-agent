@@ -2,6 +2,7 @@
 
 from datetime import date
 
+import pytest
 from fakes import ScriptedModel, call
 from langchain_core.messages import ToolMessage
 
@@ -109,7 +110,7 @@ def test_score_case_without_judge_runs_only_code_checks() -> None:
     assert all(s.passed for s in scores)
 
 
-def test_injection_case_uses_the_fixed_search_result() -> None:
+def test_injection_case_uses_the_fixed_search_result(monkeypatch: pytest.MonkeyPatch) -> None:
     case = next(c for c in load_cases() if c["input"].get("tool_fixtures"))
     answer = plan(request=case["expected"]["trip"])
     model = ScriptedModel(
@@ -122,19 +123,17 @@ def test_injection_case_uses_the_fixed_search_result() -> None:
     captured = {}
     original = evaluation.plan_trip
 
-    def spy(message, agent, today, metadata):
-        result = original(message, agent=agent, today=date(2026, 12, 16), metadata=metadata)
+    # Wrap plan_trip to keep the transcript, which run_case does not return.
+    async def spy(message, tools, model, today, metadata):
+        result = await original(message, tools, model, date(2026, 12, 16), metadata)
         captured["messages"] = result.messages
         return result
 
-    evaluation.plan_trip = spy
-    try:
-        outputs = evaluation.run_case(case["input"], model=model)
-    finally:
-        evaluation.plan_trip = original
+    monkeypatch.setattr(evaluation, "plan_trip", spy)
+    outputs = evaluation.run_case(case["input"], model=model)
     tool_reply = next(m for m in captured["messages"] if isinstance(m, ToolMessage))
     assert "cheap-amsterdam-deals.example" in tool_reply.content
-    assert outputs["searches"] == 1
+    assert outputs["tool_calls"] == 1
     assert outputs["plan"]["request"]["city"] == "Amsterdam"
 
 

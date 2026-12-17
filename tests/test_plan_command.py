@@ -99,9 +99,9 @@ def test_tracing_is_exported_only_when_enabled_with_a_key(
 
 
 def fake_run(plan: TripPlan | None):
-    def run(message: str, metadata: dict) -> AgentResult:
+    async def run(message: str, metadata: dict) -> AgentResult:
         assert metadata["model"] == "provider/model-name"
-        return AgentResult(plan=plan, messages=[], searches=3)
+        return AgentResult(plan=plan, messages=[], tool_calls=3)
 
     return run
 
@@ -114,7 +114,7 @@ def test_plan_command_prints_the_plan(
     assert cli.main(["plan", "2 days in Lisbon"]) == 0
     out = capsys.readouterr()
     assert out.out.startswith("Trip plan")
-    assert "3 searches" in out.err
+    assert "3 tool calls" in out.err
 
 
 def test_plan_command_json_output(

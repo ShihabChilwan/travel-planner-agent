@@ -13,7 +13,8 @@ from mcp.server.fastmcp import FastMCP
 from travel_planner.tools import WEB_SEARCH_DESCRIPTION, run_web_search
 from travel_planner.weather import WEATHER_DESCRIPTION, get_weather
 
-server = FastMCP("travel-planner")
+# Only warnings and errors are logged, so request logs do not clutter the terminal.
+server = FastMCP("travel-planner", log_level="WARNING")
 
 
 @server.tool(description=WEB_SEARCH_DESCRIPTION)

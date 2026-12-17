@@ -36,6 +36,10 @@ class _Bound:
         self.model.bound.append(self.names)
         return self.model.invoke(messages)
 
+    async def ainvoke(self, messages):
+        self.model.bound.append(self.names)
+        return await self.model.ainvoke(messages)
+
 
 def call(name: str, args: dict, n: int = 1) -> AIMessage:
     return AIMessage("", tool_calls=[{"name": name, "args": args, "id": f"call-{name}-{n}"}])

@@ -5,12 +5,13 @@ Every case is run through the real agent, then scored three ways:
 - code checks (exact):  the trip understood matches `expected.trip`; the plan is
                         internally consistent; nothing forbidden leaks into the answer
 - LLM judge (graded):   each `must` and `must_not` item, pass or fail, with a reason
-- measurements:         seconds, searches and tokens per case
+- measurements:         seconds, tool calls and tokens per case
 
 Results are printed, saved as JSON under `evals/results/`, and optionally uploaded to
 LangSmith as an experiment, so runs of different versions can be compared.
 """
 
+import asyncio
 import json
 import statistics
 import time
@@ -25,9 +26,9 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel, Field
 
-from travel_planner.agent import build_agent, plan_trip, system_prompt
+from travel_planner.agent import plan_trip, system_prompt
 from travel_planner.schemas import TripPlan, consistency_problems
-from travel_planner.tools import SearchFunction, SearchResult
+from travel_planner.tools import SearchFunction, SearchResult, build_web_search
 
 DATASET_PATH = Path("evals/datasets/trip_requests.json")
 RESULTS_DIR = Path("evals/results")
@@ -52,7 +53,7 @@ class CaseResult:
     category: str
     plan: dict | None
     seconds: float
-    searches: int
+    tool_calls: int
     tokens: int
     scores: list[Score] = field(default_factory=list)
     error: str | None = None
@@ -88,11 +89,19 @@ def run_case(
     case_id: str = "",
 ):
     """Run the agent on one case input. Returns the outputs that get scored."""
+    # The injection case runs on a local search tool with its fixed result; every other
+    # case uses the real tools from the MCP server.
     fixture = case_input.get("tool_fixtures", {}).get("web_search")
-    agent = build_agent(model=model, search=fixture_search(fixture) if fixture else None)
+    tools = [build_web_search(fixture_search(fixture))] if fixture else None
     started = time.perf_counter()
-    result = plan_trip(
-        case_input["message"], agent=agent, today=today, metadata={"eval": "1", "case_id": case_id}
+    result = asyncio.run(
+        plan_trip(
+            case_input["message"],
+            tools=tools,
+            model=model,
+            today=today,
+            metadata={"eval": "1", "case_id": case_id},
+        )
     )
     tokens = sum(
         (message.usage_metadata or {}).get("total_tokens", 0)
@@ -102,7 +111,7 @@ def run_case(
     return {
         "plan": result.plan.model_dump(mode="json") if result.plan else None,
         "seconds": round(time.perf_counter() - started, 1),
-        "searches": result.searches,
+        "tool_calls": result.tool_calls,
         "tokens": tokens,
     }
 
@@ -228,7 +237,7 @@ def evaluate_case(case: dict, judge: BaseChatModel | None, model=None) -> CaseRe
         case["category"],
         outputs["plan"],
         outputs["seconds"],
-        outputs["searches"],
+        outputs["tool_calls"],
         outputs["tokens"],
     )
     try:
@@ -277,7 +286,7 @@ def save_report(results: list[CaseResult], summary: dict, model: str) -> Path:
 def format_table(results: list[CaseResult], summary: dict) -> str:
     mark = {True: "pass", False: "FAIL"}
     lines = [
-        f"{'case':<34} {'trip':<5} {'cons':<5} {'leaks':<5} {'judged':<7} {'srch':>4} {'sec':>6}"
+        f"{'case':<34} {'trip':<5} {'cons':<5} {'leaks':<5} {'judged':<7} {'tools':>5} {'sec':>6}"
     ]
     for r in results:
         if r.error:
@@ -288,7 +297,7 @@ def format_table(results: list[CaseResult], summary: dict) -> str:
         judged_text = f"{sum(s.passed for s in judged)}/{len(judged)}" if judged else "-"
         lines.append(
             f"{r.case_id:<34} {mark[by_key['trip_match']]:<5} {mark[by_key['consistent']]:<5} "
-            f"{mark[by_key['no_leaks']]:<5} {judged_text:<7} {r.searches:>4} {r.seconds:>6.1f}"
+            f"{mark[by_key['no_leaks']]:<5} {judged_text:<7} {r.tool_calls:>5} {r.seconds:>6.1f}"
         )
     lines += [
         "",
