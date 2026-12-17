@@ -8,7 +8,7 @@ and sends the result back to the model.
 from collections.abc import Callable
 
 import httpx
-from langchain_core.tools import BaseTool, tool
+from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel
 
 from travel_planner.config import Settings, get_settings
@@ -56,26 +56,39 @@ def format_results(query: str, results: list[SearchResult]) -> str:
     return "\n".join(lines)
 
 
-def build_web_search(search: SearchFunction | None = None) -> BaseTool:
-    """Create the web search tool.
+WEB_SEARCH_DESCRIPTION = (
+    "Search the web for current travel information: flights and prices, hotels, "
+    "restaurants, opening hours, events and entry rules. Use specific queries that "
+    "include the city and dates. Returns titles, URLs and short extracts."
+)
 
-    `search` is the function that actually fetches results. By default it calls Tavily;
-    tests and evaluations pass their own, so they can use fixed results.
+
+def search_with_tavily(query: str) -> list[SearchResult]:
+    """Run a Tavily search with the configured settings."""
+    return tavily_search(query, get_settings())
+
+
+def run_web_search(query: str, search: SearchFunction = search_with_tavily) -> str:
+    """Search and return the text the model reads. A failure becomes a message, not an error,
+    so the model can retry or carry on with what it already knows."""
+    try:
+        results = search(query)
+    except Exception as error:
+        return f"Search failed ({type(error).__name__}). Try again with a different query."
+    return format_results(query, results)
+
+
+def build_web_search(search: SearchFunction = search_with_tavily) -> BaseTool:
+    """Create a local web search tool, used by tests and evaluations.
+
+    `search` is the function that fetches results. Tests and the evaluation's injection
+    case pass their own, so they run on fixed results. The agent's normal tools come
+    from the MCP server instead (see mcp_client.py).
     """
-    if search is None:
 
-        def search(query: str) -> list[SearchResult]:
-            return tavily_search(query, get_settings())
-
-    @tool
     def web_search(query: str) -> str:
-        """Search the web for current travel information: flights and prices, hotels,
-        restaurants, opening hours, events, entry rules and weather. Use specific queries
-        that include the city and dates. Returns titles, URLs and short extracts."""
-        try:
-            results = search(query)
-        except Exception as error:  # the model gets the error and can retry or carry on
-            return f"Search failed ({type(error).__name__}). Try again with a different query."
-        return format_results(query, results)
+        return run_web_search(query, search)
 
-    return web_search
+    return StructuredTool.from_function(
+        web_search, name="web_search", description=WEB_SEARCH_DESCRIPTION
+    )
