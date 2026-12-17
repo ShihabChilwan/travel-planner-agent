@@ -13,3 +13,4 @@ record that supersedes the old one.
 | [0005](0005-expose-tools-through-an-mcp-server.md) | Expose tools through an MCP server | Accepted |
 | [0006](0006-use-postgresql-with-pgvector.md) | Use PostgreSQL with pgvector for state, memory and retrieval | Accepted |
 | [0007](0007-use-uv-for-python-project-management.md) | Use uv for Python project management | Accepted |
+| [0008](0008-retrieve-city-guides-from-wikivoyage.md) | Retrieve city guides from Wikivoyage with pgvector | Accepted |

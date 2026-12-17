@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import httpx
+import psycopg
 from langsmith import Client
 
 from travel_planner.config import Settings
@@ -67,10 +68,23 @@ def check_langsmith(settings: Settings) -> CheckResult:
     )
 
 
+def check_database(settings: Settings) -> CheckResult:
+    """Connect, and confirm the pgvector extension is installed."""
+    with psycopg.connect(settings.database_url.get_secret_value(), connect_timeout=5) as db:
+        server = db.execute("SHOW server_version").fetchone()[0]
+        vector = db.execute(
+            "SELECT extversion FROM pg_extension WHERE extname = 'vector'"
+        ).fetchone()
+    if vector is None:
+        return CheckResult("Database", False, f"PostgreSQL {server}, but pgvector is missing")
+    return CheckResult("Database", True, f"PostgreSQL {server} with pgvector {vector[0]}")
+
+
 CHECKS: tuple[tuple[str, Callable[[Settings], CheckResult]], ...] = (
     ("OpenRouter", check_openrouter),
     ("Tavily", check_tavily),
     ("LangSmith", check_langsmith),
+    ("Database", check_database),
 )
 
 

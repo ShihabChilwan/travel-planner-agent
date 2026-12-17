@@ -25,6 +25,8 @@ from langchain_core.messages import AIMessage
 from pydantic import BaseModel, Field, ValidationError
 
 from travel_planner.agent import plan_trip, system_prompt
+from travel_planner.llm import get_chat_model
+from travel_planner.memory import forget_traveller, learn_from_message, traveller_memory
 from travel_planner.schemas import TripPlan, consistency_problems
 from travel_planner.tools import SearchFunction, SearchResult, build_web_search
 
@@ -81,6 +83,16 @@ def fixture_search(text: str) -> SearchFunction:
     return lambda _query: [result]
 
 
+async def prepare_traveller(
+    user_id: str, earlier_messages: list[str], model: BaseChatModel | None
+) -> None:
+    """Start a traveller with an empty memory, then learn from their earlier messages."""
+    async with traveller_memory() as store:
+        await forget_traveller(store, user_id)
+        for message in earlier_messages:
+            await learn_from_message(store, user_id, message, model or get_chat_model())
+
+
 async def run_case(
     case_input: dict,
     model: BaseChatModel | None = None,
@@ -92,6 +104,14 @@ async def run_case(
     # case uses the real tools from the MCP server.
     fixture = case_input.get("tool_fixtures", {}).get("web_search")
     tools = [build_web_search(fixture_search(fixture))] if fixture else None
+
+    # Memory cases: a fresh traveller learns from the earlier sessions first, then plans
+    # the new message with what was remembered.
+    user_id = None
+    if case_input.get("prior_sessions"):
+        user_id = f"eval-{case_id or 'case'}"
+        await prepare_traveller(user_id, case_input["prior_sessions"], model)
+
     started = time.perf_counter()
     result = await plan_trip(
         case_input["message"],
@@ -99,6 +119,7 @@ async def run_case(
         model=model,
         today=today,
         metadata={"eval": "1", "case_id": case_id},
+        user_id=user_id,
     )
     tokens = sum(
         (message.usage_metadata or {}).get("total_tokens", 0)

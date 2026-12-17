@@ -8,6 +8,7 @@ import pytest
 from travel_planner import cli
 from travel_planner.agent import AgentResult
 from travel_planner.config import Settings
+from travel_planner.database import DatabaseUnavailableError
 from travel_planner.render import render_plan
 from travel_planner.schemas import TripPlan
 from travel_planner.tracing import configure_tracing
@@ -99,7 +100,7 @@ def test_tracing_is_exported_only_when_enabled_with_a_key(
 
 
 def fake_run(plan: TripPlan | None):
-    async def run(message: str, metadata: dict) -> AgentResult:
+    async def run(message: str, metadata: dict, thread_id=None, user_id=None) -> AgentResult:
         assert metadata["model"] == "provider/model-name"
         return AgentResult(plan=plan, messages=[], tool_calls=3)
 
@@ -132,3 +133,15 @@ def test_plan_command_fails_without_a_plan(
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
     monkeypatch.setattr(cli, "plan_trip", fake_run(None))
     assert cli.main(["plan", "?"]) == 1
+
+
+def test_thread_without_a_database_explains_itself(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def no_database(message: str, metadata: dict, thread_id=None, user_id=None):
+        raise DatabaseUnavailableError("The database is not reachable.")
+
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli, "plan_trip", no_database)
+    assert cli.main(["plan", "4 days in Lisbon", "--thread", "lisbon"]) == 2
+    assert "--thread and --user need the database" in capsys.readouterr().err

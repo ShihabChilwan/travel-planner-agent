@@ -12,6 +12,7 @@ import asyncio
 
 from mcp.server.fastmcp import FastMCP
 
+from travel_planner.knowledge import CITY_GUIDE_DESCRIPTION, look_up_city_guide
 from travel_planner.tools import WEB_SEARCH_DESCRIPTION, run_web_search
 from travel_planner.weather import WEATHER_DESCRIPTION, get_weather
 
@@ -32,6 +33,12 @@ async def web_search(query: str) -> str:
 @server.tool(description=WEATHER_DESCRIPTION)
 async def weather(city: str, start_date: str, end_date: str) -> str:
     return await asyncio.to_thread(get_weather, city, start_date, end_date)
+
+
+@server.tool(description=CITY_GUIDE_DESCRIPTION)
+async def city_guide(city: str, question: str) -> str:
+    # Already async: the database and embedding requests do not block the server.
+    return await look_up_city_guide(city, question)
 
 
 def main() -> None:

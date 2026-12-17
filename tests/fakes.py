@@ -1,7 +1,10 @@
-"""Test doubles shared by the test files: a scripted chat model and tool-call helpers."""
+"""Test doubles shared by the test files: a scripted chat model, tool-call helpers and
+a fake embedding model."""
 
+import hashlib
 from typing import Any
 
+from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -12,6 +15,7 @@ class ScriptedModel(BaseChatModel):
 
     replies: list[AIMessage]
     bound: list[list[str]] = []
+    seen: list[list] = []
     calls: int = 0
 
     @property
@@ -23,6 +27,7 @@ class ScriptedModel(BaseChatModel):
         return _Bound(self, names)
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        self.seen.append(list(messages))
         reply = self.replies[self.calls]
         self.calls += 1
         return ChatResult(generations=[ChatGeneration(message=reply)])
@@ -43,3 +48,23 @@ class _Bound:
 
 def call(name: str, args: dict, n: int = 1) -> AIMessage:
     return AIMessage("", tool_calls=[{"name": name, "args": args, "id": f"call-{name}-{n}"}])
+
+
+class HashEmbeddings(Embeddings):
+    """A fake embedding model: each text gets a fixed vector derived from its hash.
+
+    The same text always gets the same vector, and different texts get different ones,
+    which is enough to test storing and searching without calling a real model.
+    """
+
+    def __init__(self, size: int) -> None:
+        self.size = size
+
+    def embed_query(self, text: str) -> list[float]:
+        digest = hashlib.sha256(text.encode()).digest()
+        while len(digest) < self.size:
+            digest += hashlib.sha256(digest).digest()
+        return [byte / 255 - 0.5 for byte in digest[: self.size]]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self.embed_query(text) for text in texts]

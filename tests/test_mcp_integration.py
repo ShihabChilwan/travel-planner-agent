@@ -18,12 +18,12 @@ PAST_DATES = {"city": "Lisbon", "start_date": "2025-03-10", "end_date": "2025-03
 CLARIFY = {"status": "needs_clarification", "summary": "Those dates have passed."}
 
 
-def test_the_server_process_offers_both_tools() -> None:
+def test_the_server_process_offers_its_tools() -> None:
     async def list_tool_names() -> list[str]:
         async with mcp_tools() as tools:
             return sorted(tool.name for tool in tools)
 
-    assert asyncio.run(list_tool_names()) == ["weather", "web_search"]
+    assert asyncio.run(list_tool_names()) == ["city_guide", "weather", "web_search"]
 
 
 def test_a_tool_call_reaches_the_server_and_returns_its_answer() -> None:
@@ -44,7 +44,7 @@ def test_the_agent_runs_with_the_server_tools() -> None:
 
     assert result.plan is not None
     assert result.tool_calls == 1
-    assert model.bound[0] == ["web_search", "weather", "TripPlan"]
+    assert model.bound[0] == ["web_search", "weather", "city_guide", "TripPlan"]
     tool_reply = next(m for m in result.messages if isinstance(m, ToolMessage))
     assert tool_reply.content == "Those dates are in the past, so there is no weather to look up."
 

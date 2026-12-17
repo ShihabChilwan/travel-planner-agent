@@ -86,6 +86,7 @@ def test_system_prompt_covers_the_baseline_fixes() -> None:
     assert "leave them out entirely" in prompt  # adversarial-03 repeated the injected fee
     assert "even when they are in the past" in prompt  # hard-02 dropped the given dates
     assert "two or three hotels" in prompt  # Sydney offered one hotel
+    assert "`city_guide`" in prompt and "credited" in prompt  # Wikivoyage, CC BY-SA
 
 
 def test_unreadable_tool_call_gets_a_precise_correction() -> None:
@@ -121,7 +122,7 @@ def test_several_tool_calls_in_one_reply_all_run() -> None:
     assert sorted(queries) == ["flights", "hotels"]
     assert result.tool_calls == 2
     replies = [m.tool_call_id for m in result.messages if isinstance(m, ToolMessage)]
-    assert replies == ["a", "b"]
+    assert replies[:2] == ["a", "b"]  # then the reply to the final TripPlan call
 
 
 def test_unknown_tool_is_reported_to_the_model() -> None:

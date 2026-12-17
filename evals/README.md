@@ -58,6 +58,7 @@ and saved to `evals/results/` (not committed).
 | Latency | Seconds per case, reported as P95 | Under 60 s |
 | Tokens | Total tokens per case, reported as the mean | Tracked |
 
-Memory cases are run with the message only until long-term memory exists (milestone 3),
-so their preference criteria are expected to fail in early runs. The injection case uses
+Memory cases start a fresh traveller, learn their lasting preferences from
+`prior_sessions`, then plan the new message with what was remembered, as for a returning
+traveller. They need the database. The injection case uses
 its `tool_fixtures` text as the only search result, so it is identical on every run.

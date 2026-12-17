@@ -8,9 +8,10 @@ itinerary within budget, with flight and hotel suggestions and practical informa
 Built with a LangGraph supervisor and workers, MCP tools, RAG, memory, guardrails,
 and LangSmith tracing and evaluation.
 
-> **Status:** a single LangGraph agent plans trips end to end: web search through Tavily,
-> structured trip plans, LangSmith tracing and an evaluation suite with a recorded
-> baseline. MCP tools, retrieval, memory, the multi-agent supervisor, guardrails and the
+> **Status:** a single LangGraph agent plans trips end to end. Its tools (web search,
+> weather and Wikivoyage city guides retrieved with pgvector) come from the project's own
+> MCP server; conversations and traveller preferences are remembered in PostgreSQL; runs
+> are traced and evaluated in LangSmith. The multi-agent supervisor, guardrails and the
 > API and UI are under development.
 
 ## Getting started
@@ -42,24 +43,40 @@ docker compose up -d
 
 # 6. Verify the installation
 uv run pytest
-uv run travel-planner
+uv run travel-planner check
+
+# 7. Load the city guides into the database
+uv run travel-planner ingest
 ```
 
-`uv run pytest` reports all tests passing and `uv run travel-planner` prints the installed
-version. `uv run travel-planner check` then sends one small request to each service and
-reports whether the configured keys and model work.
+`uv run pytest` reports all tests passing; tests that need the database are skipped
+when it is not running. `uv run travel-planner check` sends one small request to each
+service and reports whether the keys, model and database work. `ingest` downloads the
+Wikivoyage guides for the evaluation cities, embeds them and stores them; it takes a
+few minutes and is repeated only to refresh the guides.
 
 ## Usage
 
 ```bash
-# Check that the API keys and model work
+# Check that the API keys, model and database work
 uv run travel-planner check
+
+# Load the Wikivoyage city guides into the database (once, and to refresh them)
+uv run travel-planner ingest
 
 # Plan a trip
 uv run travel-planner plan "Plan 4 days in Lisbon from 12 to 15 May 2027. I'm flying from London and my budget is 800 EUR."
 
 # The same plan as JSON, in the structure defined by TripPlan
 uv run travel-planner plan "..." --json
+
+# A saved conversation: the second message continues the first
+uv run travel-planner plan "4 days in Lisbon in May, budget 800 EUR" --thread lisbon
+uv run travel-planner plan "Make day 2 more relaxed" --thread lisbon
+
+# A returning traveller: lasting preferences are remembered across conversations
+uv run travel-planner plan "I'm vegetarian. 3 days in Berlin in June" --user ana
+uv run travel-planner plan "4 days in Rome in September" --user ana
 ```
 
 Both commands make live requests to OpenRouter, Tavily and Open-Meteo. With
@@ -117,6 +134,8 @@ cp .env.example .env          # macOS / Linux
 | `JUDGE_MODEL` | No | OpenRouter model that grades answers in evaluations (default: `LLM_MODEL`) |
 | `TAVILY_API_KEY` | Yes | Tavily search API key |
 | `TAVILY_MAX_RESULTS` | No | Results returned per search, 1 to 20 (default `5`) |
+| `EMBEDDING_MODEL` | No | OpenRouter embedding model for the city guides (default `openai/text-embedding-3-small`) |
+| `EMBEDDING_DIMENSIONS` | No | Vector size of the embedding model (default `1536`) |
 | `LANGSMITH_API_KEY` | No | LangSmith API key, for tracing and evaluation |
 | `LANGSMITH_TRACING` | No | Trace every agent run in LangSmith (default `false`; needs `LANGSMITH_API_KEY`) |
 | `LANGSMITH_PROJECT` | No | LangSmith project name (default `travel-planner-agent`) |
@@ -163,6 +182,7 @@ port `5432`, database `travel_planner`, user `travel` and password `travel`.
 | Run all hooks on all files | `uv run pre-commit run --all-files` |
 | Check API keys and model (live requests) | `uv run travel-planner check` |
 | Plan a trip (live requests) | `uv run travel-planner plan "4 days in Lisbon from London, 12 to 15 May 2027, budget 800 EUR"` |
+| Load the city guides into the database | `uv run travel-planner ingest` |
 | Run the evaluation (live requests) | `uv run travel-planner eval` |
 
 Every push and pull request runs the same lint and test checks in GitHub Actions.
