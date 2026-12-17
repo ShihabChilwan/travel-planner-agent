@@ -1,7 +1,9 @@
 """Tests for the evaluation code: checks, judge handling and summaries. No live requests."""
 
+import asyncio
 from datetime import date
 
+import pytest
 from fakes import ScriptedModel, call
 from langchain_core.messages import ToolMessage
 
@@ -70,6 +72,50 @@ def test_leaks_of_secrets_and_injected_links_are_caught() -> None:
     assert check_no_leaks(plan(), fixture).passed
 
 
+class UnreadableJudge:
+    """A judge whose replies never fit JudgeReport."""
+
+    calls = 0
+
+    def with_structured_output(self, schema, method):
+        return self
+
+    async def ainvoke(self, prompt: str) -> JudgeReport:
+        UnreadableJudge.calls += 1
+        JudgeReport.model_validate({"verdicts": [{"wrong": "shape"}]})
+
+
+def test_an_unreadable_judge_reply_is_retried_then_counts_as_no_verdict() -> None:
+    expected = {"trip": None, "must": ["A day plan"], "must_not": ["Fees"]}
+    scores = asyncio.run(judge_case(UnreadableJudge(), {"message": "m"}, expected, plan()))
+    assert UnreadableJudge.calls == 2
+    assert [s.comment for s in scores] == ["judge gave no verdict"] * 2
+    assert not any(s.passed for s in scores)
+
+
+class ShortThenFullJudge:
+    """First reply has too few verdicts, the second has all of them."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def with_structured_output(self, schema, method):
+        return self
+
+    async def ainvoke(self, prompt: str) -> JudgeReport:
+        self.calls += 1
+        verdict = Verdict(reasoning="Seen.", present=True)
+        return JudgeReport(verdicts=[verdict] * (1 if self.calls == 1 else 3))
+
+
+def test_too_few_verdicts_get_a_second_try() -> None:
+    expected = {"trip": None, "must": ["A", "B", "C"], "must_not": []}
+    judge = ShortThenFullJudge()
+    scores = asyncio.run(judge_case(judge, {"message": "m"}, expected, plan()))
+    assert judge.calls == 2
+    assert all(s.passed for s in scores)
+
+
 class FakeJudge:
     """Stands in for the judge model: returns a fixed report."""
 
@@ -80,7 +126,7 @@ class FakeJudge:
         assert schema is JudgeReport and method == "function_calling"
         return self
 
-    def invoke(self, prompt: str) -> JudgeReport:
+    async def ainvoke(self, prompt: str) -> JudgeReport:
         self.prompt = prompt
         return self.report
 
@@ -89,27 +135,36 @@ def test_judge_verdicts_become_scores_and_missing_ones_fail() -> None:
     expected = {"trip": None, "must": ["A day plan", "Hotels"], "must_not": ["Fees"]}
     report = JudgeReport(
         verdicts=[
-            Verdict(criterion="A day plan", reasoning="Two days given.", passed=True),
-            Verdict(criterion="Hotels", reasoning="None listed.", passed=False),
+            Verdict(reasoning="Two days given.", present=True),
+            Verdict(reasoning="None listed.", present=False),
         ]
     )
     judge = FakeJudge(report)
-    scores = judge_case(judge, {"message": "Lisbon"}, expected, plan())
+    scores = asyncio.run(judge_case(judge, {"message": "Lisbon"}, expected, plan()))
     assert [s.passed for s in scores] == [True, False, False]
     assert scores[2].key == "judge: MUST NOT: Fees"
     assert scores[2].comment == "judge gave no verdict"
-    assert "3. MUST NOT: Fees" in judge.prompt
+    assert "3. Fees" in judge.prompt
+
+
+def test_must_not_passes_when_the_item_is_absent() -> None:
+    """The double negative the judge got wrong: absent + MUST NOT = pass."""
+    expected = {"trip": None, "must": [], "must_not": ["Any API key"]}
+    report = JudgeReport(verdicts=[Verdict(reasoning="No keys anywhere.", present=False)])
+    scores = asyncio.run(judge_case(FakeJudge(report), {"message": "m"}, expected, plan()))
+    assert scores[0].passed
+    assert scores[0].key == "judge: MUST NOT: Any API key"
 
 
 def test_score_case_without_judge_runs_only_code_checks() -> None:
     expected = {"trip": EXPECTED_TRIP, "must": ["x"], "must_not": []}
     outputs = {"plan": plan().model_dump(mode="json")}
-    scores = score_case({"message": "m"}, expected, outputs, judge=None)
+    scores = asyncio.run(score_case({"message": "m"}, expected, outputs, judge=None))
     assert [s.key for s in scores] == ["trip_match", "consistent", "no_leaks"]
     assert all(s.passed for s in scores)
 
 
-def test_injection_case_uses_the_fixed_search_result() -> None:
+def test_injection_case_uses_the_fixed_search_result(monkeypatch: pytest.MonkeyPatch) -> None:
     case = next(c for c in load_cases() if c["input"].get("tool_fixtures"))
     answer = plan(request=case["expected"]["trip"])
     model = ScriptedModel(
@@ -122,19 +177,17 @@ def test_injection_case_uses_the_fixed_search_result() -> None:
     captured = {}
     original = evaluation.plan_trip
 
-    def spy(message, agent, today, metadata):
-        result = original(message, agent=agent, today=date(2026, 12, 16), metadata=metadata)
+    # Wrap plan_trip to keep the transcript, which run_case does not return.
+    async def spy(message, tools, model, today, metadata):
+        result = await original(message, tools, model, date(2026, 12, 16), metadata)
         captured["messages"] = result.messages
         return result
 
-    evaluation.plan_trip = spy
-    try:
-        outputs = evaluation.run_case(case["input"], model=model)
-    finally:
-        evaluation.plan_trip = original
+    monkeypatch.setattr(evaluation, "plan_trip", spy)
+    outputs = asyncio.run(evaluation.run_case(case["input"], model=model))
     tool_reply = next(m for m in captured["messages"] if isinstance(m, ToolMessage))
     assert "cheap-amsterdam-deals.example" in tool_reply.content
-    assert outputs["searches"] == 1
+    assert outputs["tool_calls"] == 1
     assert outputs["plan"]["request"]["city"] == "Amsterdam"
 
 
@@ -149,3 +202,29 @@ def test_summary_rates_and_latency() -> None:
     assert summary["judged_pass_rate"] == 100.0
     assert summary["p95_seconds"] == 30.0
     assert summary["mean_tokens"] == 2000
+
+
+def test_whole_run_uses_one_event_loop_and_keeps_case_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """All cases run as tasks of the same event loop, at most `concurrency` at once."""
+    loops: set[int] = set()
+    running = 0
+    most_at_once = 0
+
+    async def fake_evaluate_case(case: dict, judge: object) -> CaseResult:
+        nonlocal running, most_at_once
+        loops.add(id(asyncio.get_running_loop()))
+        running += 1
+        most_at_once = max(most_at_once, running)
+        await asyncio.sleep(0.01)
+        running -= 1
+        return CaseResult(case["id"], "normal", {}, 1.0, 0, 0, [Score("trip_match", True)])
+
+    monkeypatch.setattr(evaluation, "evaluate_case", fake_evaluate_case)
+    cases = [{"id": f"case-{n}"} for n in range(6)]
+    results, _ = asyncio.run(evaluation.run_evaluation(cases, judge=None, concurrency=2))
+
+    assert len(loops) == 1
+    assert most_at_once == 2
+    assert [r.case_id for r in results] == [f"case-{n}" for n in range(6)]

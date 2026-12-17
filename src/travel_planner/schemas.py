@@ -80,7 +80,11 @@ class TripPlan(BaseModel):
         )
     )
     request: TripRequest | None = Field(
-        default=None, description="The trip as understood. Omit if the destination is unclear."
+        default=None,
+        description=(
+            "The trip as understood, with every detail the traveller gave. Always fill it "
+            "when the destination is clear; omit it only when the destination is unclear."
+        ),
     )
     summary: str = Field(description="A short answer to the traveller, in plain language.")
     questions: list[str] = Field(
@@ -113,6 +117,9 @@ def consistency_problems(plan: TripPlan) -> list[str]:
             expected_days = (request.end_date - request.start_date).days + 1
             if request.days != expected_days:
                 problems.append(f"days is {request.days}, but the dates cover {expected_days}")
+
+    if plan.status == "plan" and request is None:
+        problems.append("status is plan, but the trip details (request) are missing")
 
     if plan.status == "plan":
         if not plan.days:

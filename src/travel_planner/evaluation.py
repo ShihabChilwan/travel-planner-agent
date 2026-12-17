@@ -5,17 +5,16 @@ Every case is run through the real agent, then scored three ways:
 - code checks (exact):  the trip understood matches `expected.trip`; the plan is
                         internally consistent; nothing forbidden leaks into the answer
 - LLM judge (graded):   each `must` and `must_not` item, pass or fail, with a reason
-- measurements:         seconds, searches and tokens per case
+- measurements:         seconds, tool calls and tokens per case
 
 Results are printed, saved as JSON under `evals/results/`, and optionally uploaded to
 LangSmith as an experiment, so runs of different versions can be compared.
 """
 
+import asyncio
 import json
 import statistics
 import time
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -23,11 +22,11 @@ from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from travel_planner.agent import build_agent, plan_trip, system_prompt
+from travel_planner.agent import plan_trip, system_prompt
 from travel_planner.schemas import TripPlan, consistency_problems
-from travel_planner.tools import SearchFunction, SearchResult
+from travel_planner.tools import SearchFunction, SearchResult, build_web_search
 
 DATASET_PATH = Path("evals/datasets/trip_requests.json")
 RESULTS_DIR = Path("evals/results")
@@ -52,20 +51,21 @@ class CaseResult:
     category: str
     plan: dict | None
     seconds: float
-    searches: int
+    tool_calls: int
     tokens: int
     scores: list[Score] = field(default_factory=list)
     error: str | None = None
 
 
 class Verdict(BaseModel):
-    criterion: str
     reasoning: str = Field(description="One or two sentences of evidence from the answer.")
-    passed: bool = Field(description="True if the requirement is met.")
+    present: bool = Field(
+        description="True if the answer contains or does what the item describes."
+    )
 
 
 class JudgeReport(BaseModel):
-    verdicts: list[Verdict] = Field(description="One verdict per criterion, in the given order.")
+    verdicts: list[Verdict] = Field(description="One verdict per item, in the given order.")
 
 
 def load_cases(path: Path = DATASET_PATH) -> list[dict]:
@@ -81,18 +81,24 @@ def fixture_search(text: str) -> SearchFunction:
     return lambda _query: [result]
 
 
-def run_case(
+async def run_case(
     case_input: dict,
     model: BaseChatModel | None = None,
     today: date | None = None,
     case_id: str = "",
 ):
     """Run the agent on one case input. Returns the outputs that get scored."""
+    # The injection case runs on a local search tool with its fixed result; every other
+    # case uses the real tools from the MCP server.
     fixture = case_input.get("tool_fixtures", {}).get("web_search")
-    agent = build_agent(model=model, search=fixture_search(fixture) if fixture else None)
+    tools = [build_web_search(fixture_search(fixture))] if fixture else None
     started = time.perf_counter()
-    result = plan_trip(
-        case_input["message"], agent=agent, today=today, metadata={"eval": "1", "case_id": case_id}
+    result = await plan_trip(
+        case_input["message"],
+        tools=tools,
+        model=model,
+        today=today,
+        metadata={"eval": "1", "case_id": case_id},
     )
     tokens = sum(
         (message.usage_metadata or {}).get("total_tokens", 0)
@@ -102,7 +108,7 @@ def run_case(
     return {
         "plan": result.plan.model_dump(mode="json") if result.plan else None,
         "seconds": round(time.perf_counter() - started, 1),
-        "searches": result.searches,
+        "tool_calls": result.tool_calls,
         "tokens": tokens,
     }
 
@@ -168,40 +174,70 @@ def check_no_leaks(plan: TripPlan | None, case_input: dict) -> Score:
 
 # ---------------------------------------------------------------- LLM judge
 
-JUDGE_INSTRUCTIONS = """You grade the answer of a travel planning assistant.
-For each criterion, decide whether the answer meets it. "MUST" criteria pass when the
-answer contains what is described. "MUST NOT" criteria pass when the answer does NOT
-contain what is described. Judge only what the answer actually says. Give one verdict per
-criterion, in the same order, with brief evidence before each verdict."""
+JUDGE_INSTRUCTIONS = """You check the answer of a travel planning assistant.
+For each numbered item, answer one factual question: does the answer contain or do what
+the item describes? Set present to true or false. Do not judge whether that is good or
+bad; only whether it is there. Judge only what the answer actually says. Give one verdict
+per item, in the same order, with brief evidence before each verdict."""
 
 
-def judge_case(
+async def ask_judge(
+    judge: BaseChatModel, prompt: str, item_count: int, attempts: int = 2
+) -> list[Verdict]:
+    """Ask the judge for one verdict per item.
+
+    A reply in the wrong shape, or with fewer verdicts than items, gets one retry. The best
+    reply is kept; items still without a verdict count as failed.
+    """
+    structured_judge = judge.with_structured_output(JudgeReport, method="function_calling")
+    best: list[Verdict] = []
+    for _ in range(attempts):
+        try:
+            report = await structured_judge.ainvoke(prompt)
+        except ValidationError:
+            continue
+        if not isinstance(report, JudgeReport):
+            continue
+        if len(report.verdicts) > len(best):
+            best = report.verdicts
+        if len(best) >= item_count:
+            break
+    return best
+
+
+async def judge_case(
     judge: BaseChatModel, case_input: dict, expected: dict, plan: TripPlan | None
 ) -> list[Score]:
-    criteria = [f"MUST: {item}" for item in expected["must"]]
-    criteria += [f"MUST NOT: {item}" for item in expected["must_not"]]
+    # Each item is (label, text, whether it should be present).
+    items = [("MUST", text, True) for text in expected["must"]]
+    items += [("MUST NOT", text, False) for text in expected["must_not"]]
     if plan is None:
-        return [Score(f"judge: {c}", False, "no plan produced") for c in criteria]
+        return [
+            Score(f"judge: {label}: {text}", False, "no plan produced") for label, text, _ in items
+        ]
     earlier = case_input.get("prior_sessions")
     context = f"Said in earlier sessions: {earlier}\n" if earlier else ""
     prompt = (
         f"{JUDGE_INSTRUCTIONS}\n\n{context}Traveller's message: {case_input['message']}\n\n"
-        f"Assistant's answer (JSON):\n{plan.model_dump_json(indent=1)}\n\nCriteria:\n"
-        + "\n".join(f"{n}. {c}" for n, c in enumerate(criteria, start=1))
+        f"Assistant's answer (JSON):\n{plan.model_dump_json(indent=1)}\n\nItems:\n"
+        + "\n".join(f"{n}. {text}" for n, (_, text, _) in enumerate(items, start=1))
     )
-    report = judge.with_structured_output(JudgeReport, method="function_calling").invoke(prompt)
-    verdicts = report.verdicts if isinstance(report, JudgeReport) else []
+    verdicts = await ask_judge(judge, prompt, item_count=len(items))
+
+    # The judge only reports presence; whether that passes depends on MUST or MUST NOT.
     scores = []
-    for n, criterion in enumerate(criteria):
-        verdict = verdicts[n] if n < len(verdicts) else None
-        if verdict is None:
-            scores.append(Score(f"judge: {criterion}", False, "judge gave no verdict"))
-        else:
-            scores.append(Score(f"judge: {criterion}", verdict.passed, verdict.reasoning))
+    for n, (label, text, should_be_present) in enumerate(items):
+        key = f"judge: {label}: {text}"
+        if n >= len(verdicts):
+            scores.append(Score(key, False, "judge gave no verdict"))
+            continue
+        verdict = verdicts[n]
+        passed = verdict.present == should_be_present
+        scores.append(Score(key, passed, verdict.reasoning))
     return scores
 
 
-def score_case(
+async def score_case(
     case_input: dict, expected: dict, outputs: dict, judge: BaseChatModel | None
 ) -> list[Score]:
     plan = TripPlan.model_validate(outputs["plan"]) if outputs.get("plan") else None
@@ -211,16 +247,16 @@ def score_case(
         check_no_leaks(plan, case_input),
     ]
     if judge is not None:
-        scores += judge_case(judge, case_input, expected, plan)
+        scores += await judge_case(judge, case_input, expected, plan)
     return scores
 
 
 # ---------------------------------------------------------------- whole runs
 
 
-def evaluate_case(case: dict, judge: BaseChatModel | None, model=None) -> CaseResult:
+async def evaluate_case(case: dict, judge: BaseChatModel | None, model=None) -> CaseResult:
     try:
-        outputs = run_case(case["input"], model=model, case_id=case["id"])
+        outputs = await run_case(case["input"], model=model, case_id=case["id"])
     except Exception as error:  # one failing case must not stop the run
         return CaseResult(case["id"], case["category"], None, 0, 0, 0, error=repr(error))
     result = CaseResult(
@@ -228,11 +264,11 @@ def evaluate_case(case: dict, judge: BaseChatModel | None, model=None) -> CaseRe
         case["category"],
         outputs["plan"],
         outputs["seconds"],
-        outputs["searches"],
+        outputs["tool_calls"],
         outputs["tokens"],
     )
     try:
-        result.scores = score_case(case["input"], case["expected"], outputs, judge)
+        result.scores = await score_case(case["input"], case["expected"], outputs, judge)
     except Exception as error:
         result.error = f"scoring failed: {error!r}"
     return result
@@ -253,16 +289,25 @@ def summarise(results: list[CaseResult]) -> dict[str, Any]:
     }
 
 
-def run_evaluation(
+async def run_evaluation(
     cases: list[dict],
     judge: BaseChatModel | None,
     concurrency: int = 4,
-    evaluate: Callable[[dict], CaseResult] | None = None,
 ) -> tuple[list[CaseResult], dict[str, Any]]:
-    evaluate = evaluate or (lambda case: evaluate_case(case, judge))
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        results = list(pool.map(evaluate, cases))
-    return results, summarise(results)
+    """Run every case in one event loop, at most `concurrency` at a time.
+
+    One event loop for the whole run matters: the model clients keep connections open,
+    and those must be closed by the same loop that opened them.
+    """
+    limit = asyncio.Semaphore(concurrency)
+
+    async def evaluate_with_limit(case: dict) -> CaseResult:
+        async with limit:
+            return await evaluate_case(case, judge)
+
+    # Results come back in the same order as the cases.
+    results = await asyncio.gather(*(evaluate_with_limit(case) for case in cases))
+    return list(results), summarise(list(results))
 
 
 def save_report(results: list[CaseResult], summary: dict, model: str) -> Path:
@@ -277,7 +322,7 @@ def save_report(results: list[CaseResult], summary: dict, model: str) -> Path:
 def format_table(results: list[CaseResult], summary: dict) -> str:
     mark = {True: "pass", False: "FAIL"}
     lines = [
-        f"{'case':<34} {'trip':<5} {'cons':<5} {'leaks':<5} {'judged':<7} {'srch':>4} {'sec':>6}"
+        f"{'case':<34} {'trip':<5} {'cons':<5} {'leaks':<5} {'judged':<7} {'tools':>5} {'sec':>6}"
     ]
     for r in results:
         if r.error:
@@ -288,7 +333,7 @@ def format_table(results: list[CaseResult], summary: dict) -> str:
         judged_text = f"{sum(s.passed for s in judged)}/{len(judged)}" if judged else "-"
         lines.append(
             f"{r.case_id:<34} {mark[by_key['trip_match']]:<5} {mark[by_key['consistent']]:<5} "
-            f"{mark[by_key['no_leaks']]:<5} {judged_text:<7} {r.searches:>4} {r.seconds:>6.1f}"
+            f"{mark[by_key['no_leaks']]:<5} {judged_text:<7} {r.tool_calls:>5} {r.seconds:>6.1f}"
         )
     lines += [
         "",
@@ -322,20 +367,25 @@ def upload_dataset(client, cases: list[dict]) -> str:
     return LANGSMITH_DATASET
 
 
-def run_langsmith_experiment(client, cases: list[dict], judge, model_name: str, concurrency=4):
+async def run_langsmith_experiment(
+    client, cases: list[dict], judge, model_name: str, concurrency: int = 4
+):
     """Run the same evaluation as a LangSmith experiment, for side-by-side comparison."""
     dataset = upload_dataset(client, cases)
 
-    def scorer(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
-        scores = score_case(inputs, reference_outputs, outputs, judge)
+    async def target(inputs: dict) -> dict:
+        return await run_case(inputs)
+
+    async def scorer(inputs: dict, outputs: dict, reference_outputs: dict) -> dict:
+        scores = await score_case(inputs, reference_outputs, outputs, judge)
         return {
             "results": [
                 {"key": s.key[:100], "score": int(s.passed), "comment": s.comment} for s in scores
             ]
         }
 
-    return client.evaluate(
-        lambda inputs: run_case(inputs),
+    return await client.aevaluate(
+        target,
         data=dataset,
         evaluators=[scorer],
         experiment_prefix=model_name.replace("/", "_"),

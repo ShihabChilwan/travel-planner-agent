@@ -92,3 +92,10 @@ def test_clarification_needs_no_itinerary() -> None:
         questions=["Costa Rica or California?"],
     )
     assert consistency_problems(plan) == []
+
+
+def test_plan_without_trip_details_is_reported() -> None:
+    plan = lisbon_plan(request=None)
+    assert "status is plan, but the trip details (request) are missing" in consistency_problems(
+        plan
+    )

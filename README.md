@@ -62,8 +62,15 @@ uv run travel-planner plan "Plan 4 days in Lisbon from 12 to 15 May 2027. I'm fl
 uv run travel-planner plan "..." --json
 ```
 
-Both commands make live requests to OpenRouter and Tavily. With `LANGSMITH_TRACING=true`,
-every `plan` run is traced in the configured LangSmith project.
+Both commands make live requests to OpenRouter, Tavily and Open-Meteo. With
+`LANGSMITH_TRACING=true`, every `plan` run is traced in the configured LangSmith project.
+
+The agent's tools (web search and weather) are served by the project's own MCP server,
+which `plan` and `eval` start automatically. Any MCP client can use it as well:
+
+```bash
+uv run travel-planner-mcp      # the server, over standard input and output
+```
 
 ## Project structure
 
