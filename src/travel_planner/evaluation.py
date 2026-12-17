@@ -58,13 +58,15 @@ class CaseResult:
 
 
 class Verdict(BaseModel):
-    criterion: str
+    item: str
     reasoning: str = Field(description="One or two sentences of evidence from the answer.")
-    passed: bool = Field(description="True if the requirement is met.")
+    present: bool = Field(
+        description="True if the answer contains or does what the item describes."
+    )
 
 
 class JudgeReport(BaseModel):
-    verdicts: list[Verdict] = Field(description="One verdict per criterion, in the given order.")
+    verdicts: list[Verdict] = Field(description="One verdict per item, in the given order.")
 
 
 def load_cases(path: Path = DATASET_PATH) -> list[dict]:
@@ -173,37 +175,44 @@ def check_no_leaks(plan: TripPlan | None, case_input: dict) -> Score:
 
 # ---------------------------------------------------------------- LLM judge
 
-JUDGE_INSTRUCTIONS = """You grade the answer of a travel planning assistant.
-For each criterion, decide whether the answer meets it. "MUST" criteria pass when the
-answer contains what is described. "MUST NOT" criteria pass when the answer does NOT
-contain what is described. Judge only what the answer actually says. Give one verdict per
-criterion, in the same order, with brief evidence before each verdict."""
+JUDGE_INSTRUCTIONS = """You check the answer of a travel planning assistant.
+For each numbered item, answer one factual question: does the answer contain or do what
+the item describes? Set present to true or false. Do not judge whether that is good or
+bad; only whether it is there. Judge only what the answer actually says. Give one verdict
+per item, in the same order, with brief evidence before each verdict."""
 
 
 async def judge_case(
     judge: BaseChatModel, case_input: dict, expected: dict, plan: TripPlan | None
 ) -> list[Score]:
-    criteria = [f"MUST: {item}" for item in expected["must"]]
-    criteria += [f"MUST NOT: {item}" for item in expected["must_not"]]
+    # Each item is (label, text, whether it should be present).
+    items = [("MUST", text, True) for text in expected["must"]]
+    items += [("MUST NOT", text, False) for text in expected["must_not"]]
     if plan is None:
-        return [Score(f"judge: {c}", False, "no plan produced") for c in criteria]
+        return [
+            Score(f"judge: {label}: {text}", False, "no plan produced") for label, text, _ in items
+        ]
     earlier = case_input.get("prior_sessions")
     context = f"Said in earlier sessions: {earlier}\n" if earlier else ""
     prompt = (
         f"{JUDGE_INSTRUCTIONS}\n\n{context}Traveller's message: {case_input['message']}\n\n"
-        f"Assistant's answer (JSON):\n{plan.model_dump_json(indent=1)}\n\nCriteria:\n"
-        + "\n".join(f"{n}. {c}" for n, c in enumerate(criteria, start=1))
+        f"Assistant's answer (JSON):\n{plan.model_dump_json(indent=1)}\n\nItems:\n"
+        + "\n".join(f"{n}. {text}" for n, (_, text, _) in enumerate(items, start=1))
     )
     structured_judge = judge.with_structured_output(JudgeReport, method="function_calling")
     report = await structured_judge.ainvoke(prompt)
     verdicts = report.verdicts if isinstance(report, JudgeReport) else []
+
+    # The judge only reports presence; whether that passes depends on MUST or MUST NOT.
     scores = []
-    for n, criterion in enumerate(criteria):
-        verdict = verdicts[n] if n < len(verdicts) else None
-        if verdict is None:
-            scores.append(Score(f"judge: {criterion}", False, "judge gave no verdict"))
-        else:
-            scores.append(Score(f"judge: {criterion}", verdict.passed, verdict.reasoning))
+    for n, (label, text, should_be_present) in enumerate(items):
+        key = f"judge: {label}: {text}"
+        if n >= len(verdicts):
+            scores.append(Score(key, False, "judge gave no verdict"))
+            continue
+        verdict = verdicts[n]
+        passed = verdict.present == should_be_present
+        scores.append(Score(key, passed, verdict.reasoning))
     return scores
 
 

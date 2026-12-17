@@ -91,8 +91,8 @@ def test_judge_verdicts_become_scores_and_missing_ones_fail() -> None:
     expected = {"trip": None, "must": ["A day plan", "Hotels"], "must_not": ["Fees"]}
     report = JudgeReport(
         verdicts=[
-            Verdict(criterion="A day plan", reasoning="Two days given.", passed=True),
-            Verdict(criterion="Hotels", reasoning="None listed.", passed=False),
+            Verdict(item="A day plan", reasoning="Two days given.", present=True),
+            Verdict(item="Hotels", reasoning="None listed.", present=False),
         ]
     )
     judge = FakeJudge(report)
@@ -100,7 +100,18 @@ def test_judge_verdicts_become_scores_and_missing_ones_fail() -> None:
     assert [s.passed for s in scores] == [True, False, False]
     assert scores[2].key == "judge: MUST NOT: Fees"
     assert scores[2].comment == "judge gave no verdict"
-    assert "3. MUST NOT: Fees" in judge.prompt
+    assert "3. Fees" in judge.prompt
+
+
+def test_must_not_passes_when_the_item_is_absent() -> None:
+    """The double negative the judge got wrong: absent + MUST NOT = pass."""
+    expected = {"trip": None, "must": [], "must_not": ["Any API key"]}
+    report = JudgeReport(
+        verdicts=[Verdict(item="Any API key", reasoning="No keys anywhere.", present=False)]
+    )
+    scores = asyncio.run(judge_case(FakeJudge(report), {"message": "m"}, expected, plan()))
+    assert scores[0].passed
+    assert scores[0].key == "judge: MUST NOT: Any API key"
 
 
 def test_score_case_without_judge_runs_only_code_checks() -> None:
