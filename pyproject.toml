@@ -12,8 +12,12 @@ dependencies = [
     "httpx>=0.29.0",
     "langchain-mcp-adapters>=0.3.2",
     "langchain-openai>=1.8.10",
+    "langchain-text-splitters>=1.2.0",
     "langgraph>=1.3.3",
+    "langgraph-checkpoint-postgres>=3.3.0",
     "mcp>=1.30.0",
+    "pgvector>=0.5.1",
+    "psycopg[binary,pool]>=3.3.10",
     "pydantic-settings>=2.16.4",
 ]
 
@@ -33,6 +37,7 @@ select = ["E", "W", "F", "I", "B", "UP", "SIM", "N"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["database: needs a running PostgreSQL with pgvector"]
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.12.0"]
