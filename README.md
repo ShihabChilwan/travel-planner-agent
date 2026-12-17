@@ -8,9 +8,10 @@ itinerary within budget, with flight and hotel suggestions and practical informa
 Built with a LangGraph supervisor and workers, MCP tools, RAG, memory, guardrails,
 and LangSmith tracing and evaluation.
 
-> **Status:** a single LangGraph agent plans trips end to end: web search through Tavily,
-> structured trip plans, LangSmith tracing and an evaluation suite with a recorded
-> baseline. MCP tools, retrieval, memory, the multi-agent supervisor, guardrails and the
+> **Status:** a single LangGraph agent plans trips end to end. Its tools (web search,
+> weather and Wikivoyage city guides retrieved with pgvector) come from the project's own
+> MCP server; conversations and traveller preferences are remembered in PostgreSQL; runs
+> are traced and evaluated in LangSmith. The multi-agent supervisor, guardrails and the
 > API and UI are under development.
 
 ## Getting started
@@ -42,12 +43,17 @@ docker compose up -d
 
 # 6. Verify the installation
 uv run pytest
-uv run travel-planner
+uv run travel-planner check
+
+# 7. Load the city guides into the database
+uv run travel-planner ingest
 ```
 
-`uv run pytest` reports all tests passing and `uv run travel-planner` prints the installed
-version. `uv run travel-planner check` then sends one small request to each service and
-reports whether the configured keys and model work.
+`uv run pytest` reports all tests passing; tests that need the database are skipped
+when it is not running. `uv run travel-planner check` sends one small request to each
+service and reports whether the keys, model and database work. `ingest` downloads the
+Wikivoyage guides for the evaluation cities, embeds them and stores them; it takes a
+few minutes and is repeated only to refresh the guides.
 
 ## Usage
 
