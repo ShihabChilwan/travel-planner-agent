@@ -34,6 +34,6 @@ def database_url() -> str:
         # Name the address and the reason, so a skip can be told apart from a wrong address.
         address = psycopg.conninfo.conninfo_to_dict(url)
         where = f"{address.get('host')}:{address.get('port', 5432)}"
-        reason = str(error).strip().splitlines()[-1]
+        reason = str(error).strip().splitlines()[0]
         pytest.skip(f"no PostgreSQL at {where} ({reason}); start it with 'docker compose up -d'")
     return url
