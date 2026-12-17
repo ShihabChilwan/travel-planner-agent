@@ -11,6 +11,7 @@ it is normally started by a client rather than by hand.
 from mcp.server.fastmcp import FastMCP
 
 from travel_planner.tools import WEB_SEARCH_DESCRIPTION, run_web_search
+from travel_planner.weather import WEATHER_DESCRIPTION, get_weather
 
 server = FastMCP("travel-planner")
 
@@ -18,6 +19,11 @@ server = FastMCP("travel-planner")
 @server.tool(description=WEB_SEARCH_DESCRIPTION)
 def web_search(query: str) -> str:
     return run_web_search(query)
+
+
+@server.tool(description=WEATHER_DESCRIPTION)
+def weather(city: str, start_date: str, end_date: str) -> str:
+    return get_weather(city, start_date, end_date)
 
 
 def main() -> None:
