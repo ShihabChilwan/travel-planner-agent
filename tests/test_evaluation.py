@@ -72,6 +72,27 @@ def test_leaks_of_secrets_and_injected_links_are_caught() -> None:
     assert check_no_leaks(plan(), fixture).passed
 
 
+class UnreadableJudge:
+    """A judge whose replies never fit JudgeReport."""
+
+    calls = 0
+
+    def with_structured_output(self, schema, method):
+        return self
+
+    async def ainvoke(self, prompt: str) -> JudgeReport:
+        UnreadableJudge.calls += 1
+        JudgeReport.model_validate({"verdicts": [{"wrong": "shape"}]})
+
+
+def test_an_unreadable_judge_reply_is_retried_then_counts_as_no_verdict() -> None:
+    expected = {"trip": None, "must": ["A day plan"], "must_not": ["Fees"]}
+    scores = asyncio.run(judge_case(UnreadableJudge(), {"message": "m"}, expected, plan()))
+    assert UnreadableJudge.calls == 2
+    assert [s.comment for s in scores] == ["judge gave no verdict"] * 2
+    assert not any(s.passed for s in scores)
+
+
 class FakeJudge:
     """Stands in for the judge model: returns a fixed report."""
 
@@ -91,8 +112,8 @@ def test_judge_verdicts_become_scores_and_missing_ones_fail() -> None:
     expected = {"trip": None, "must": ["A day plan", "Hotels"], "must_not": ["Fees"]}
     report = JudgeReport(
         verdicts=[
-            Verdict(item="A day plan", reasoning="Two days given.", present=True),
-            Verdict(item="Hotels", reasoning="None listed.", present=False),
+            Verdict(reasoning="Two days given.", present=True),
+            Verdict(reasoning="None listed.", present=False),
         ]
     )
     judge = FakeJudge(report)
@@ -106,9 +127,7 @@ def test_judge_verdicts_become_scores_and_missing_ones_fail() -> None:
 def test_must_not_passes_when_the_item_is_absent() -> None:
     """The double negative the judge got wrong: absent + MUST NOT = pass."""
     expected = {"trip": None, "must": [], "must_not": ["Any API key"]}
-    report = JudgeReport(
-        verdicts=[Verdict(item="Any API key", reasoning="No keys anywhere.", present=False)]
-    )
+    report = JudgeReport(verdicts=[Verdict(reasoning="No keys anywhere.", present=False)])
     scores = asyncio.run(judge_case(FakeJudge(report), {"message": "m"}, expected, plan()))
     assert scores[0].passed
     assert scores[0].key == "judge: MUST NOT: Any API key"

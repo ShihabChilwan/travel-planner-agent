@@ -22,7 +22,7 @@ from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from travel_planner.agent import plan_trip, system_prompt
 from travel_planner.schemas import TripPlan, consistency_problems
@@ -58,7 +58,6 @@ class CaseResult:
 
 
 class Verdict(BaseModel):
-    item: str
     reasoning: str = Field(description="One or two sentences of evidence from the answer.")
     present: bool = Field(
         description="True if the answer contains or does what the item describes."
@@ -182,6 +181,20 @@ bad; only whether it is there. Judge only what the answer actually says. Give on
 per item, in the same order, with brief evidence before each verdict."""
 
 
+async def ask_judge(judge: BaseChatModel, prompt: str, attempts: int = 2) -> list[Verdict]:
+    """Ask the judge for its verdicts. A reply in the wrong shape gets one retry; if it is
+    still unreadable, no verdicts are returned and every item counts as failed."""
+    structured_judge = judge.with_structured_output(JudgeReport, method="function_calling")
+    for _ in range(attempts):
+        try:
+            report = await structured_judge.ainvoke(prompt)
+        except ValidationError:
+            continue
+        if isinstance(report, JudgeReport):
+            return report.verdicts
+    return []
+
+
 async def judge_case(
     judge: BaseChatModel, case_input: dict, expected: dict, plan: TripPlan | None
 ) -> list[Score]:
@@ -199,9 +212,7 @@ async def judge_case(
         f"Assistant's answer (JSON):\n{plan.model_dump_json(indent=1)}\n\nItems:\n"
         + "\n".join(f"{n}. {text}" for n, (_, text, _) in enumerate(items, start=1))
     )
-    structured_judge = judge.with_structured_output(JudgeReport, method="function_calling")
-    report = await structured_judge.ainvoke(prompt)
-    verdicts = report.verdicts if isinstance(report, JudgeReport) else []
+    verdicts = await ask_judge(judge, prompt)
 
     # The judge only reports presence; whether that passes depends on MUST or MUST NOT.
     scores = []
