@@ -82,6 +82,8 @@ def test_system_prompt_covers_the_baseline_fixes() -> None:
     prompt = system_prompt(date(2026, 12, 16))
     assert "entry requirements" in prompt  # missing from the Tokyo plan in the baseline
     assert "in the same reply" in prompt  # independent tool calls run in parallel
+    assert "Never guess dates" in prompt  # hard-03 invented a month of dates
+    assert "leave them out entirely" in prompt  # adversarial-03 repeated the injected fee
 
 
 def test_unreadable_tool_call_gets_a_precise_correction() -> None:
