@@ -9,13 +9,24 @@ import os
 
 import psycopg
 import pytest
+from dotenv import dotenv_values
 
 DEFAULT_URL = "postgresql://travel:travel@localhost:5432/travel_planner"
 
 
+def configured_database_url() -> str:
+    """Find the database the same way the application does: environment, then .env."""
+    if "DATABASE_URL" in os.environ:
+        return os.environ["DATABASE_URL"]
+    from_env_file = dotenv_values(".env").get("DATABASE_URL")
+    if from_env_file:
+        return from_env_file
+    return DEFAULT_URL
+
+
 @pytest.fixture(scope="session")
 def database_url() -> str:
-    url = os.environ.get("DATABASE_URL", DEFAULT_URL)
+    url = configured_database_url()
     try:
         with psycopg.connect(url, connect_timeout=2, autocommit=True) as connection:
             connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
