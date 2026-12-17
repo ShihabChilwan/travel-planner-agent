@@ -37,7 +37,7 @@ def check() -> int:
     return 1 if any(result.ok is False for result in results) else 0
 
 
-def plan(message: str, as_json: bool, thread: str | None = None) -> int:
+def plan(message: str, as_json: bool, thread: str | None = None, user: str | None = None) -> int:
     """Run the agent on one message and print the plan. Returns the exit code."""
     settings = load_settings()
     if settings is None:
@@ -52,9 +52,9 @@ def plan(message: str, as_json: bool, thread: str | None = None) -> int:
     if thread is not None:
         metadata["thread"] = thread
     try:
-        result = asyncio.run(plan_trip(message, metadata=metadata, thread_id=thread))
+        result = asyncio.run(plan_trip(message, metadata=metadata, thread_id=thread, user_id=user))
     except DatabaseUnavailableError as error:
-        print(f"--thread needs the database. {error}", file=sys.stderr)
+        print(f"--thread and --user need the database. {error}", file=sys.stderr)
         return 2
     seconds = time.perf_counter() - started
 
@@ -159,6 +159,9 @@ def main(argv: list[str] | None = None) -> int:
     plan_parser.add_argument(
         "--thread", help="continue (or start) a saved conversation with this name"
     )
+    plan_parser.add_argument(
+        "--user", help="remember this traveller's lasting preferences across conversations"
+    )
     ingest_parser = commands.add_parser("ingest", help="load city guides into the database")
     ingest_parser.add_argument("cities", nargs="*", help="cities to load (default: all)")
     eval_parser = commands.add_parser("eval", help="run the evaluation dataset (live requests)")
@@ -179,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
             flush_traces()
     if args.command == "plan":
         try:
-            return plan(args.message, args.json, args.thread)
+            return plan(args.message, args.json, args.thread, args.user)
         finally:
             flush_traces()
     print(f"travel-planner {__version__}")

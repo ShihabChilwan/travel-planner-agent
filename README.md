@@ -67,6 +67,10 @@ uv run travel-planner plan "..." --json
 # A saved conversation: the second message continues the first
 uv run travel-planner plan "4 days in Lisbon in May, budget 800 EUR" --thread lisbon
 uv run travel-planner plan "Make day 2 more relaxed" --thread lisbon
+
+# A returning traveller: lasting preferences are remembered across conversations
+uv run travel-planner plan "I'm vegetarian. 3 days in Berlin in June" --user ana
+uv run travel-planner plan "4 days in Rome in September" --user ana
 ```
 
 Both commands make live requests to OpenRouter, Tavily and Open-Meteo. With

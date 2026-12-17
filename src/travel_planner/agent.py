@@ -35,7 +35,12 @@ from pydantic import ValidationError
 
 from travel_planner.llm import get_chat_model
 from travel_planner.mcp_client import mcp_tools
-from travel_planner.memory import conversation_memory
+from travel_planner.memory import (
+    conversation_memory,
+    learn_from_message,
+    recall_preferences,
+    traveller_memory,
+)
 from travel_planner.schemas import TripPlan
 
 ANSWER_TOOL = "TripPlan"
@@ -43,10 +48,19 @@ MAX_TOOL_CALLS = 10
 MAX_CORRECTIONS = 2
 
 
-def system_prompt(today: date) -> str:
-    """Load the system prompt and fill in today's date, needed to spot past dates."""
+def system_prompt(today: date, preferences: list[str] | None = None) -> str:
+    """Load the system prompt, fill in today's date (needed to spot past dates), and add
+    the traveller's saved preferences, if any."""
     template = files("travel_planner.prompts").joinpath("trip_planner.md").read_text("utf-8")
-    return template.replace("{today}", today.isoformat())
+    prompt = template.replace("{today}", today.isoformat())
+    if preferences:
+        listed = "\n".join(f"- {item}" for item in preferences)
+        prompt += (
+            "\n\n## What this traveller told you in earlier conversations\n\n"
+            f"{listed}\n\nApply these to every suggestion without being asked again, and "
+            "say in the summary how the plan respects them."
+        )
+    return prompt
 
 
 def as_text(content: object) -> str:
@@ -209,6 +223,7 @@ async def run_agent(
     today: date | None = None,
     metadata: dict[str, str] | None = None,
     thread_id: str | None = None,
+    preferences: list[str] | None = None,
 ) -> AgentResult:
     """Run a built agent on one traveller message.
 
@@ -228,7 +243,7 @@ async def run_agent(
 
     new_messages = [HumanMessage(message)]
     if is_new_conversation:
-        new_messages.insert(0, SystemMessage(system_prompt(today or date.today())))
+        new_messages.insert(0, SystemMessage(system_prompt(today or date.today(), preferences)))
 
     # The counters and the plan start fresh for every message; the history carries over.
     state = await agent.ainvoke(
@@ -245,13 +260,16 @@ async def plan_trip(
     today: date | None = None,
     metadata: dict[str, str] | None = None,
     thread_id: str | None = None,
+    user_id: str | None = None,
 ) -> AgentResult:
     """Plan a trip from one message.
 
     By default the tools come from the MCP server, which is started for this run and
     stopped afterwards. Tests and the evaluation's injection case pass their own tools.
     With a thread id, the conversation is saved in the database and continued on the
-    next run with the same id. `metadata` is attached to the LangSmith trace.
+    next run with the same id. With a user id, the traveller's saved preferences are
+    applied, and new lasting preferences in this message are saved afterwards.
+    `metadata` is attached to the LangSmith trace.
     """
     async with AsyncExitStack() as stack:
         if tools is None:
@@ -259,5 +277,16 @@ async def plan_trip(
         checkpointer = None
         if thread_id is not None:
             checkpointer = await stack.enter_async_context(conversation_memory())
+        preferences: list[str] = []
+        store = None
+        if user_id is not None:
+            store = await stack.enter_async_context(traveller_memory())
+            preferences = await recall_preferences(store, user_id)
+
         agent = build_agent(tools, model, checkpointer=checkpointer)
-        return await run_agent(agent, message, today, metadata, thread_id)
+        result = await run_agent(agent, message, today, metadata, thread_id, preferences)
+
+        # Learn lasting preferences from this message for the next conversation.
+        if store is not None:
+            await learn_from_message(store, user_id, message, model or get_chat_model())
+        return result

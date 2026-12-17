@@ -8,6 +8,7 @@ from fakes import ScriptedModel, call
 from langchain_core.messages import ToolMessage
 
 from travel_planner import evaluation
+from travel_planner.agent import AgentResult
 from travel_planner.evaluation import (
     CaseResult,
     JudgeReport,
@@ -178,7 +179,7 @@ def test_injection_case_uses_the_fixed_search_result(monkeypatch: pytest.MonkeyP
     original = evaluation.plan_trip
 
     # Wrap plan_trip to keep the transcript, which run_case does not return.
-    async def spy(message, tools, model, today, metadata):
+    async def spy(message, tools, model, today, metadata, user_id):
         result = await original(message, tools, model, date(2026, 12, 16), metadata)
         captured["messages"] = result.messages
         return result
@@ -228,3 +229,23 @@ def test_whole_run_uses_one_event_loop_and_keeps_case_order(
     assert len(loops) == 1
     assert most_at_once == 2
     assert [r.case_id for r in results] == [f"case-{n}" for n in range(6)]
+
+
+def test_memory_cases_learn_from_earlier_sessions_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A memory case prepares a fresh traveller from prior_sessions, then plans as them."""
+    steps: list[tuple] = []
+
+    async def fake_prepare(user_id, earlier_messages, model):
+        steps.append(("prepare", user_id, tuple(earlier_messages)))
+
+    async def fake_plan(message, tools, model, today, metadata, user_id):
+        steps.append(("plan", user_id))
+        return AgentResult(plan=None, messages=[], tool_calls=0)
+
+    monkeypatch.setattr(evaluation, "prepare_traveller", fake_prepare)
+    monkeypatch.setattr(evaluation, "plan_trip", fake_plan)
+    case = next(c for c in load_cases() if c["id"] == "memory-01-saved-preferences")
+    asyncio.run(evaluation.run_case(case["input"], case_id=case["id"]))
+
+    user = "eval-memory-01-saved-preferences"
+    assert steps == [("prepare", user, tuple(case["input"]["prior_sessions"])), ("plan", user)]
